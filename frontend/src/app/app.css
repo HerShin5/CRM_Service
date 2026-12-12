@@ -818,7 +818,8 @@ input[type="checkbox"] { accent-color: var(--brand); width: 16px; height: 16px; 
   /* 图标不跳：侧栏内边距 12→8 的同时，行内边距 10→14 必须同频过渡，
      旧版行内边距硬切，图标会先跳 4px 再被宽动画拉回来——生硬感来源之一 */
   .brand, .nav-group-header, .sidebar-collapse-btn {
-    transition: padding-left var(--motion-sidebar) var(--ease-sidebar), padding-right var(--motion-sidebar) var(--ease-sidebar),
+    transition: width var(--motion-sidebar) var(--ease-sidebar),
+      padding-left var(--motion-sidebar) var(--ease-sidebar), padding-right var(--motion-sidebar) var(--ease-sidebar),
       background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
   }
   /* 文字不只淡：展开时从左 -8px 滑入归位，收起时滑出淡掉，和宽同频 */
@@ -836,8 +837,15 @@ input[type="checkbox"] { accent-color: var(--brand); width: 16px; height: 16px; 
   .sidebar.collapsed .nav-sub-wrap { grid-template-rows: 0fr; opacity: 0; visibility: hidden; }
   .sidebar.collapsed .brand { padding-left: 14px; padding-right: 14px; overflow: hidden; }
   .sidebar.collapsed .nav-item,
-  .sidebar.collapsed .nav-group-header,
-  .sidebar.collapsed .sidebar-collapse-btn { padding-left: 14px; padding-right: 14px; }
+  .sidebar.collapsed .nav-group-header { padding-left: 14px; padding-right: 14px; }
+  /* 收起态底部只留一个干净的展开箭头（2026-12-12 大哥截图：全宽按钮+隐形文字
+     撑成怪药丸，箭头旁拖一条横杠）。收成 40×40 居中方钮、无底色，文字彻底不占位。 */
+  .sidebar.collapsed .sidebar-collapse-btn {
+    width: 40px; height: 40px; margin: 0 auto; padding: 0;
+    justify-content: center; border-radius: 10px; background: transparent;
+  }
+  .sidebar.collapsed .sidebar-collapse-btn:hover { background: var(--side-2); }
+  .sidebar.collapsed .collapse-label { display: none; }
   /* 收起时文字同步淡出（0ms 延迟，跟宽一起走） */
   .sidebar.collapsed .nav-group-label,
   .sidebar.collapsed .brand-text,
