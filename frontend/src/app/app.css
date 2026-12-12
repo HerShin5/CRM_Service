@@ -181,12 +181,16 @@
      离场统一 150ms --ease-in（JS 加 .is-closing 类，150ms 后卸载），入场 200ms --ease-out。 */
   --motion-fast: 150ms;
   --motion-nav: 200ms;
-  /* 侧边栏收起/展开专用：280ms，宽和文字同步走，不再分段延迟 */
-  --motion-sidebar: 320ms;
-  --ease-sidebar: cubic-bezier(.22, 1, .36, 1);
-  /* 侧边栏文字淡入淡出：160ms；展开时等宽快到位再出字，延迟 200ms */
-  --motion-sidebar-label: 320ms;
-  --motion-sidebar-label-delay: 0ms;
+  /* 侧边栏收起/展开专用（2026-12-12 重做手感）：460ms。
+     旧 320ms + cubic-bezier(.22,1,.36,1) 太前冲——九成行程在头 100ms 走完，
+     眼睛只看到“啪一下到位”，大哥亲手点仍觉生硬。改 480ms + 对称曲线
+     cubic-bezier(.65,0,.35,1)：起步柔、中段行程看得见、落点不弹（帧测 248→215→180→145→110→80→64），
+     宽/内容位移/文字/箭头全部同频这一条曲线。 */
+  --motion-sidebar: 480ms;
+  --ease-sidebar: cubic-bezier(.65, 0, .35, 1);
+  /* 文字比宽略快一点淡完，展开时晚 70ms 出字（宽先走一小截再出字，不挤在窄条里） */
+  --motion-sidebar-label: 360ms;
+  --motion-sidebar-label-delay: 70ms;
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
@@ -308,10 +312,21 @@ img.brand-mark.logo-clear { filter: blur(0); }
 }
 .nav-chevron.open { transform: rotate(45deg); }
 .nav-sub { display: flex; flex-direction: column; gap: var(--nav-gap-item); padding-left: 24px; }
-/* 分组展开/收起：grid 0fr→1fr 与箭头、侧栏宽同频 320ms 同曲线，文字淡入不跳 */
-.nav-sub-wrap { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows var(--motion-sidebar) var(--ease-sidebar), opacity var(--motion-sidebar) var(--ease-sidebar), visibility 0s linear var(--motion-sidebar); }
-.nav-sub-wrap.is-open { grid-template-rows: 1fr; opacity: 1; visibility: visible; transition: grid-template-rows var(--motion-sidebar) var(--ease-sidebar), opacity var(--motion-sidebar) var(--ease-sidebar); }
+/* 分组展开/收起：grid 0fr→1fr 与箭头、侧栏宽同频同曲线；
+   子项逐个错峰淡入+上移归位（--i 由 Layout 注入序号，每项晚 30ms），
+   收起时不延迟、整组一起收，免得拖泥带水。 */
+.nav-sub-wrap { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows var(--motion-sidebar) var(--ease-sidebar), visibility 0s linear var(--motion-sidebar); }
+.nav-sub-wrap.is-open { grid-template-rows: 1fr; visibility: visible; transition: grid-template-rows var(--motion-sidebar) var(--ease-sidebar); }
 .nav-sub-wrap > .nav-sub { min-height: 0; overflow: hidden; }
+.nav-sub-wrap .nav-item {
+  opacity: 0; transform: translateY(-6px);
+  transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard),
+    opacity 280ms var(--ease-sidebar), transform 380ms var(--ease-sidebar);
+}
+.nav-sub-wrap.is-open .nav-item {
+  opacity: 1; transform: translateY(0);
+  transition-delay: 0s, 0s, calc(50ms + var(--i, 0) * 30ms), calc(50ms + var(--i, 0) * 30ms);
+}
 .nav-item-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* V2 方向 2（样张）：二级项 36px 高、13px 字、行高 20px */
 .nav-sub .nav-item { height: 36px; font-size: 13px; line-height: 20px; }
@@ -708,7 +723,7 @@ input[type="checkbox"] { accent-color: var(--brand); width: 16px; height: 16px; 
     position: fixed; left: 0; top: 0; bottom: 0; z-index: 60;
     width: 280px; flex-basis: 280px;
     transform: translateX(-100%);
-    transition: transform var(--motion-nav) var(--ease-standard);
+    transition: transform 420ms var(--ease-sidebar);
     box-shadow: var(--shadow-drawer);
   }
   .sidebar.open { transform: translateX(0); }
@@ -800,9 +815,16 @@ input[type="checkbox"] { accent-color: var(--brand); width: 16px; height: 16px; 
 @media (min-width: 769px) and (pointer: fine) {
   /* 宽、内外边距都 280ms 一起走，不延迟；边距也过渡，不然收起瞬间图标会跳 4px */
   .sidebar { transition: width var(--motion-sidebar) var(--ease-sidebar), flex-basis var(--motion-sidebar) var(--ease-sidebar), padding-left var(--motion-sidebar) var(--ease-sidebar), padding-right var(--motion-sidebar) var(--ease-sidebar); }
-  /* 展开时文字延迟 200ms 淡入（先变宽再出字） */
-  .nav-group-label, .brand-name, .brand-sub, .collapse-label, .nav-item-label {
-    transition: opacity var(--motion-sidebar-label) var(--ease-sidebar) var(--motion-sidebar-label-delay);
+  /* 图标不跳：侧栏内边距 12→8 的同时，行内边距 10→14 必须同频过渡，
+     旧版行内边距硬切，图标会先跳 4px 再被宽动画拉回来——生硬感来源之一 */
+  .brand, .nav-group-header, .sidebar-collapse-btn {
+    transition: padding-left var(--motion-sidebar) var(--ease-sidebar), padding-right var(--motion-sidebar) var(--ease-sidebar),
+      background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
+  }
+  /* 文字不只淡：展开时从左 -8px 滑入归位，收起时滑出淡掉，和宽同频 */
+  .nav-group-label, .brand-text, .collapse-label, .nav-item-label {
+    transition: opacity var(--motion-sidebar-label) var(--ease-sidebar) var(--motion-sidebar-label-delay),
+      transform var(--motion-sidebar) var(--ease-sidebar) var(--motion-sidebar-label-delay);
   }
   .nav-chevron {
     transition: transform var(--motion-sidebar) var(--ease-sidebar), opacity var(--motion-sidebar-label) var(--ease-sidebar) var(--motion-sidebar-label-delay);
@@ -818,10 +840,12 @@ input[type="checkbox"] { accent-color: var(--brand); width: 16px; height: 16px; 
   .sidebar.collapsed .sidebar-collapse-btn { padding-left: 14px; padding-right: 14px; }
   /* 收起时文字同步淡出（0ms 延迟，跟宽一起走） */
   .sidebar.collapsed .nav-group-label,
-  .sidebar.collapsed .brand-name,
-  .sidebar.collapsed .brand-sub,
+  .sidebar.collapsed .brand-text,
   .sidebar.collapsed .collapse-label,
-  .sidebar.collapsed .nav-item-label { opacity: 0; transition: opacity var(--motion-sidebar-label) var(--ease-sidebar) 0ms; }
+  .sidebar.collapsed .nav-item-label {
+    opacity: 0; transform: translateX(-8px);
+    transition: opacity 240ms var(--ease-sidebar) 0ms, transform var(--motion-sidebar) var(--ease-sidebar) 0ms;
+  }
   .sidebar.collapsed .nav-chevron {
     opacity: 0;
     transition: transform var(--motion-sidebar) var(--ease-sidebar), opacity var(--motion-sidebar-label) var(--ease-sidebar) 0ms;
