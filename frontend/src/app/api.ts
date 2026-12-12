@@ -19,6 +19,20 @@ export function getCsrfToken(): string {
   return cookieValue("gj_csrf");
 }
 
+/** 未就绪/英文报错统一人话：未装工具、未配置一律标「未开通」，不甩 ENOENT/codebuddy。 */
+export function humanizeApiMessage(message: string): string {
+  const m = String(message || "");
+  if (/ENOENT|codebuddy|spawn .*not found|command not found/i.test(m)) {
+    return "该功能未开通：服务器上还没装好/没配好需要的本地工具，配好后才能用；其他功能不受影响。";
+  }
+  if (/Scrapling 未安装|Agent-Reach 未安装|未安装.*(pip|install)/i.test(m)) {
+    return "该功能未开通：服务器上还没装需要的工具，装好后才能用；其他功能不受影响。";
+  }
+  if (/^Invalid input/i.test(m)) return "请检查填写内容：有必填项还没填或格式不正确。";
+  if (/^Failed to fetch|NetworkError|Load failed/i.test(m)) return "连接服务失败，请检查网络后重试。";
+  return m;
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -80,7 +94,7 @@ export async function apiClient<T>(path: string, init: RequestInit & { timeoutMs
       clearQueryCache(false);
       window.location.hash = "#/login";
     }
-    throw new ApiError(response.status, (body as { message?: string }).message || "请求失败");
+    throw new ApiError(response.status, humanizeApiMessage((body as { message?: string }).message || "请求失败"));
   }
   if (path === "/api/auth/login") {
     // 登录成功再清一次：兜住没走 401 就换账号的路径（如会话被服务端
@@ -403,11 +417,18 @@ export const api = {
       apiClient<{ records: unknown[] }>(`/api/translation/history${qs({ limit })}`),
   },
   aiSteward: {
-    chat: (text: string) =>
-      apiClient<{ reply: string; intent?: string; confirmToken?: string; executionId?: string }>(
+    chat: async (text: string) => {
+      const r = await apiClient<{ execution?: { resultSummary?: string; confirmToken?: string; id?: string; intent?: string }; message?: string }>(
         "/api/ai-steward/chat",
-        { method: "POST", body: JSON.stringify({ text }) },
-      ),
+        { method: "POST", body: JSON.stringify({ message: text }) },
+      );
+      return {
+        reply: r.execution?.resultSummary || r.message || "已处理。",
+        intent: r.execution?.intent,
+        confirmToken: r.execution?.confirmToken,
+        executionId: r.execution?.id,
+      };
+    },
     confirm: (confirmToken: string, confirmed: boolean) =>
       apiClient<{ ok: boolean; message?: string }>("/api/ai-steward/confirm", {
         method: "POST",

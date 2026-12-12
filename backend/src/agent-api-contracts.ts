@@ -291,6 +291,8 @@ define("PATCH /api/memos/{id}", objectSchema([], { title: string({ minLength: 1 
 defineMany(["DELETE /api/memos/{id}", "POST /api/memos/{id}/restore", "DELETE /api/memos/{id}/permanent"], emptySchema, "执行备忘录删除、恢复或永久删除；永久删除需要明确确认。");
 
 define("POST /api/competitors", objectSchema(["company"], { company: string({ minLength: 1 }), country: string(), segment: string(), threatLevel: oneOf("high", "medium", "low"), website: string(), strengths: string(), weaknesses: string(), competingProducts: string(), ourStrategy: string() }), "创建竞品档案，只使用有依据的信息。");
+define("PATCH /api/competitors/{id}", objectSchema([], { company: string({ minLength: 1, maxLength: 200 }), country: string({ maxLength: 120 }), segment: string({ maxLength: 200 }), threatLevel: oneOf("high", "medium", "low"), website: string({ maxLength: 500 }), strengths: string({ maxLength: 2000 }), weaknesses: string({ maxLength: 2000 }), competingProducts: string({ maxLength: 2000 }), ourStrategy: string({ maxLength: 2000 }) }), "编辑当前账号可见的竞品档案，只提交需要变更的字段。");
+define("DELETE /api/competitors/{id}", emptySchema, "删除当前账号可见的竞品档案，需要明确确认。");
 define("PATCH /api/competitors/{id}/threat", objectSchema(["threatLevel"], { threatLevel: oneOf("high", "medium", "low") }), "更新竞品威胁等级。");
 define("POST /api/case-studies", objectSchema(["title"], { title: string({ minLength: 1 }), customer: string(), country: string(), product: string(), industry: string(), result: string(), story: string(), reusablePoints: string(), status: oneOf("draft", "published") }), "创建案例，禁止编造客户结果。");
 defineMany(["PATCH /api/case-studies/{id}/publish", "PATCH /api/knowledge/assets/{id}/publish"], emptySchema, "发布内容；服务端按当前角色复核权限。");

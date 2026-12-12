@@ -18,6 +18,13 @@ import { DatePicker } from "../components/DatePicker";
 import { confirmDialog } from "../components/Confirm";
 import { useRoute } from "../router";
 
+const CURRENCY_SYMBOL: Record<string, string> = { USD: "$", CNY: "¥", RMB: "¥", EUR: "€", GBP: "£", JPY: "¥", AED: "د.إ ", HKD: "HK$" };
+export function moneyText(amount: number, currency?: string): string {
+  const code = (currency || "CNY").toUpperCase();
+  const symbol = CURRENCY_SYMBOL[code];
+  return symbol ? `${symbol}${amount.toLocaleString()}` : `${code} ${amount.toLocaleString()}`;
+}
+
 interface FormState {
   customerId: string;
   title: string;
@@ -64,6 +71,8 @@ export function Deals() {
   const [keyword, setKeyword] = useState("");
   const [dragDealId, setDragDealId] = useState<string | null>(null);
   const [dragOverStage, setDragOverStage] = useState<string | null>(null);
+  const [stageForm, setStageForm] = useState<{ deal: Deal; stage: DealStage; result: string; nextAction: string; nextActionAt: string; expectedCloseAt: string; transitionReason: string; wonReason: string } | null>(null);
+  const [stageError, setStageError] = useState("");
   const q = useQuery("deals", () => api.deals.list());
   // 新建/编辑商机要选客户：团队客户列表。
   const customersQ = useQuery("customers-team", () => api.customers.list("team"));
@@ -156,20 +165,58 @@ export function Deals() {
     }
   };
 
-  const changeStage = async (d: Deal, stage: DealStage) => {
+  // 下拉与拖拽共用：先弹推进表单（后端要求结果/下一步/预计成交日等），
+  // 预填现有值，确认后一次带齐提交并持久化，不再只传 stage 被校验拦下。
+  const changeStage = (d: Deal, stage: DealStage) => {
     if (stage === d.stage) return;
-    setStageChangingId(d.id);
+    if (d.stage === "成交" || d.stage === "丢单") { toast.error("已关闭的商机不能继续推进阶段。"); return; }
+    if (stage === "丢单") { toast.error("丢单请走丢单复盘，不能直接拖到丢单列。"); return; }
+    setStageError("");
+    setStageForm({
+      deal: d, stage,
+      result: `推进到「${stage}」`,
+      nextAction: d.nextAction || "继续跟进",
+      nextActionAt: (d.nextActionAt || "").slice(0, 10),
+      expectedCloseAt: (d.expectedCloseAt || "").slice(0, 10),
+      transitionReason: "", wonReason: "",
+    });
+  };
+
+  const submitStage = async () => {
+    if (!stageForm) return;
+    const { deal: d, stage } = stageForm;
+    const idx = DEAL_STAGES.indexOf(stage); const fromIdx = DEAL_STAGES.indexOf(d.stage);
+    if (!stageForm.result.trim()) { setStageError("请填写「推进结果」。"); return; }
+    if (!stageForm.nextAction.trim()) { setStageError("请填写「下一步动作」。"); return; }
+    if (!stageForm.nextActionAt) { setStageError("请填写「下一步时间」。"); return; }
+    if (idx >= 2 && !stageForm.expectedCloseAt) { setStageError("进入已报价及后续阶段，请填写「预计成交日期」。"); return; }
+    if ((Math.abs(idx - fromIdx) > 1 || idx < fromIdx) && !stageForm.transitionReason.trim()) { setStageError("跳阶段/回退请填写「变更原因」。"); return; }
+    if (stage === "成交" && !stageForm.wonReason.trim()) { setStageError("确认成交请填写「成交依据」（客户确认依据）。"); return; }
+    setStageChangingId(d.id); setStageError("");
     try {
       await apiClient(`/api/deals/${encodeURIComponent(d.id)}/stage`, {
         method: "PATCH",
-        body: JSON.stringify({ stage }),
+        body: JSON.stringify({
+          stage, result: stageForm.result.trim(), nextAction: stageForm.nextAction.trim(),
+          nextActionAt: stageForm.nextActionAt, expectedCloseAt: stageForm.expectedCloseAt,
+          transitionReason: stageForm.transitionReason.trim(), wonReason: stageForm.wonReason.trim(),
+        }),
       });
+      setStageForm(null);
       await refresh();
+      toast.success(`商机已推进到「${stage}」。`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "改阶段失败");
+      setStageError(err instanceof Error ? err.message : "改阶段失败");
     } finally {
       setStageChangingId(null);
     }
+  };
+
+  const archiveDeal = async (d: Deal) => {
+    try {
+      await apiClient(`/api/deals/${encodeURIComponent(d.id)}/archive`, { method: "POST", body: "{}" });
+      await refresh(); toast.success("商机已归档。");
+    } catch (err) { toast.error(err instanceof Error ? err.message : "归档失败"); }
   };
 
   const remove = async (d: Deal) => {
@@ -209,7 +256,9 @@ export function Deals() {
         <div className="kanban">
           {DEAL_STAGES.map((stage) => {
             const list = byStage(stage);
-            const total = list.reduce((s, d) => s + d.amount, 0);
+            const totalsByCurrency = new Map<string, number>();
+            for (const d of list) totalsByCurrency.set((d.currency || "CNY").toUpperCase(), (totalsByCurrency.get((d.currency || "CNY").toUpperCase()) || 0) + d.amount);
+            const totalText = [...totalsByCurrency.entries()].map(([c, v]) => moneyText(v, c)).join(" + ") || moneyText(0);
             return (
               <div
                 key={stage}
@@ -229,7 +278,7 @@ export function Deals() {
                 <div className="kanban-col-head">
                   <span className="kanban-col-title">{stage}</span>
                   <span className="kanban-col-count">
-                    {list.length} · ¥{total.toLocaleString()}
+                    {list.length} · {totalText}
                   </span>
                 </div>
                 {list.length === 0 && <div className="kanban-col-empty">暂无商机</div>}
@@ -245,9 +294,9 @@ export function Deals() {
                   >
                     <div className="kanban-card-title">{d.title}<SampleBadge name={d.title} /></div>
                     <div className="kanban-card-meta">
-                      {d.product || "—"} · {d.quantity} × ¥{d.unitPrice.toLocaleString()}
+                      {d.product || "—"} · {d.quantity} × {moneyText(d.unitPrice, d.currency)}
                     </div>
-                    <div className="kanban-card-meta num">¥{d.amount.toLocaleString()} {d.currency || ""}</div>
+                    <div className="kanban-card-meta num">{moneyText(d.amount, d.currency)}{d.currency ? ` ${d.currency.toUpperCase()}` : ""}</div>
                     {d.nextAction && <div className="kanban-card-meta">下一步：{d.nextAction}</div>}
                     <div style={{ display: "flex", gap: 6, marginTop: 8, alignItems: "center" }}>
                       <Select
@@ -262,6 +311,7 @@ export function Deals() {
                         ))}
                       </Select>
                       <button className="btn btn-ghost" onClick={() => openEdit(d)}>编辑</button>
+                      <button className="btn btn-ghost" disabled={d.stage !== "成交"} title={d.stage === "成交" ? "归档已成交商机" : "只有已成交商机可以归档"} onClick={() => archiveDeal(d)}>归档</button>
                       {canDeleteDeal && <button className="btn btn-ghost" onClick={() => remove(d)}>删除</button>}
                     </div>
                   </div>
@@ -272,6 +322,41 @@ export function Deals() {
         </div>
       )}
 
+      {stageForm && (
+        <Modal title={`推进阶段：${stageForm.deal.title}（${stageForm.deal.stage} → ${stageForm.stage}）`} onClose={() => setStageForm(null)}>
+          <div style={{ display: "grid", gap: 12 }}>
+            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>推进结果 *
+              <Input value={stageForm.result} onChange={(e) => setStageForm({ ...stageForm, result: e.target.value })} placeholder="例如：客户确认报价，进入样品" />
+            </label>
+            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>下一步动作 *
+              <Input value={stageForm.nextAction} onChange={(e) => setStageForm({ ...stageForm, nextAction: e.target.value })} />
+            </label>
+            <div style={{ display: "flex", gap: 12 }}>
+              <label style={{ display: "grid", gap: 4, fontSize: 13, flex: 1 }}>下一步时间 *
+                <DatePicker value={stageForm.nextActionAt} onChange={(v) => setStageForm({ ...stageForm, nextActionAt: v })} />
+              </label>
+              <label style={{ display: "grid", gap: 4, fontSize: 13, flex: 1 }}>预计成交日期{DEAL_STAGES.indexOf(stageForm.stage) >= 2 ? " *" : ""}
+                <DatePicker value={stageForm.expectedCloseAt} onChange={(v) => setStageForm({ ...stageForm, expectedCloseAt: v })} />
+              </label>
+            </div>
+            {(Math.abs(DEAL_STAGES.indexOf(stageForm.stage) - DEAL_STAGES.indexOf(stageForm.deal.stage)) > 1 || DEAL_STAGES.indexOf(stageForm.stage) < DEAL_STAGES.indexOf(stageForm.deal.stage)) && (
+              <label style={{ display: "grid", gap: 4, fontSize: 13 }}>变更原因（跳阶段/回退必填）*
+                <Input value={stageForm.transitionReason} onChange={(e) => setStageForm({ ...stageForm, transitionReason: e.target.value })} />
+              </label>
+            )}
+            {stageForm.stage === "成交" && (
+              <label style={{ display: "grid", gap: 4, fontSize: 13 }}>成交依据（客户确认依据）*
+                <Input value={stageForm.wonReason} onChange={(e) => setStageForm({ ...stageForm, wonReason: e.target.value })} placeholder="例如：客户已付定金 / 已签 PI" />
+              </label>
+            )}
+            {stageError && <p style={{ margin: 0, color: "var(--rose)", fontSize: 13 }}>{stageError}</p>}
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+              <Button onClick={() => setStageForm(null)}>取消</Button>
+              <Button onClick={submitStage} disabled={stageChangingId === stageForm.deal.id}>{stageChangingId ? "推进中…" : `确认推进到「${stageForm.stage}」`}</Button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {(showCreate || editing) && (
         <Modal title={showCreate ? "新建商机" : `编辑商机：${editing?.title}`} onClose={() => { setShowCreate(false); setEditing(null); }}>
           <div style={{ display: "grid", gap: 12 }}>

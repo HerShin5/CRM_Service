@@ -173,4 +173,18 @@ check(permAudit.includes("已授权 / 全部") && !permAudit.includes("permissio
 const layout = read("./app/components/Layout.tsx");
 check(layout.includes("NAV_HIDDEN") && !layout.includes('"commission"'), "导航应去重且无提成入口");
 
+// 全站跑通批（2026-12-12）：状态中文、入口齐全、未开通人话、计数口径。
+check(statusLabel("pending_approval") === "待审批", "pending_approval 应显示待审批");
+check(statusLabel("exported") === "已导出", "exported 应显示已导出");
+check(read("./app/pages/Deals.tsx").includes("推进阶段："), "商机应有推进弹窗");
+check(read("./app/pages/Approvals.tsx").includes("单据三方审批"), "审批中心应合并单据待审");
+check(read("./app/pages/deep/DocumentDeep.tsx").includes("须先提交审批并集齐财务、销售主管、老板三票"), "单据未审批发送应说明原因");
+check(read("./app/pages/Customers.tsx").includes("本范围共"), "客户计数应区分筛选与范围总数");
+check(read("./app/pages/Exams.tsx").includes("开始答题"), "考试应有答题入口");
+check(read("./app/pages/Competitors.tsx").includes("编辑竞争公司"), "竞争公司应有编辑入口");
+check(read("./app/pages/Knowledge.tsx").includes("已归档，不能再发布/归档"), "知识库归档禁用应说明");
+check(read("./app/pages/Exchange.tsx").includes("基础 URL（回调地址）"), "对接中心 URL 字段应指明");
+check(read("./app/api.ts").includes("humanizeApiMessage"), "API 英文报错应统一中文");
+check(permAudit.includes('timeZone: "Asia/Shanghai"'), "权限审计时间应统一上海时区");
+
 console.log(JSON.stringify({ ok: true, checked }, null, 2));

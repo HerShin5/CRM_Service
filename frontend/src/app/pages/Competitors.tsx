@@ -9,6 +9,7 @@ import { apiClient } from "../api";
 import { invalidateQueries, useAuth, useQuery } from "../store";
 import { Badge, Button, Card, EmptyState, ErrorState, Input, Modal, Select, Spinner, Table } from "../components/ui";
 import { PageRelationNotice } from "../components/StatusNotice";
+import { confirmDialog } from "../components/Confirm";
 import { safeUrl } from "../../utils/safe-url";
 import { AccordionSection } from "../components/Accordion";
 
@@ -41,6 +42,7 @@ export function Competitors() {
   const canWrite = user?.role === "super_admin";
   const [keyword, setKeyword] = useState("");
   const [showCreate, setShowCreate] = useState(false);
+  const [editing, setEditing] = useState<Competitor | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [busyId, setBusyId] = useState("");
   const [formError, setFormError] = useState("");
@@ -97,6 +99,7 @@ export function Competitors() {
 
   function closeModal() {
     setShowCreate(false);
+    setEditing(null);
     setFormError("");
   }
 
@@ -104,6 +107,24 @@ export function Competitors() {
     setForm(emptyForm);
     setFormError("");
     setShowCreate(true);
+  }
+
+  function openEdit(c: Competitor) {
+    setEditing(c);
+    setForm({ company: c.company, country: c.country || "", segment: c.segment || "", threatLevel: c.threatLevel, website: c.website || "", strengths: c.strengths || "", weaknesses: c.weaknesses || "", competingProducts: c.competingProducts || "", ourStrategy: c.ourStrategy || "" });
+    setFormError("");
+    setShowCreate(true);
+  }
+
+  async function removeCompetitor(c: Competitor) {
+    if (!await confirmDialog(`确定删除竞争公司「${c.company}」吗？删除后无法恢复。`, { danger: true })) return;
+    setBusyId(c.id);
+    try {
+      await apiClient(`/api/competitors/${encodeURIComponent(c.id)}`, { method: "DELETE" });
+      await refresh();
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "删除失败");
+    } finally { setBusyId(""); }
   }
 
   async function create() {
@@ -114,15 +135,22 @@ export function Competitors() {
     setFormError("");
     setSaving(true);
     try {
-      await apiClient("/api/competitors", {
-        method: "POST",
-        body: JSON.stringify({ ...form, company: form.company.trim() }),
-      });
+      if (editing) {
+        await apiClient(`/api/competitors/${encodeURIComponent(editing.id)}`, {
+          method: "PATCH",
+          body: JSON.stringify({ ...form, company: form.company.trim() }),
+        });
+      } else {
+        await apiClient("/api/competitors", {
+          method: "POST",
+          body: JSON.stringify({ ...form, company: form.company.trim() }),
+        });
+      }
       setForm(emptyForm);
       closeModal();
       await refresh();
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "新建失败");
+      setFormError(err instanceof Error ? err.message : "保存失败");
     } finally {
       setSaving(false);
     }
@@ -172,7 +200,7 @@ export function Competitors() {
             {arChannels.length === 0 ? (
               <Button variant="subtle" onClick={loadChannels}>查看可用渠道</Button>
             ) : (
-              <span>{arChannels.map((c) => `${c.label}${c.available ? "" : "（未安装）"}`).join(" · ")}</span>
+              <span>{arChannels.map((c) => `${c.label}${c.available ? "" : "（未开通）"}`).join(" · ")}</span>
             )}
           </p>
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
@@ -244,8 +272,9 @@ export function Competitors() {
               { key: "ourStrategy", label: "我方策略", render: (c) => (c.ourStrategy || "").slice(0, 40) || "—" },
               {
                 key: "action",
-                label: "调整威胁",
+                label: "操作",
                 render: (c) => (
+                  <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
                   <Select
                     value={c.threatLevel}
                     disabled={!canWrite || busyId === c.id}
@@ -257,6 +286,9 @@ export function Competitors() {
                       <option key={v} value={v}>{THREAT_LABEL[v]}</option>
                     ))}
                   </Select>
+                  {canWrite && <button className="btn btn-ghost" onClick={() => openEdit(c)}>编辑</button>}
+                  {canWrite && <button className="btn btn-ghost" disabled={busyId === c.id} onClick={() => removeCompetitor(c)}>删除</button>}
+                  </span>
                 ),
               },
             ]}
@@ -266,11 +298,11 @@ export function Competitors() {
       </Card>
       {formError && <ErrorState error={new Error(formError)} />}
       <p style={{ color: "var(--muted)", fontSize: 12 }}>
-        档案建好后暂不支持修改与删除（后端未提供编辑 / 删除接口），威胁等级可随时调整。
+        档案可编辑、删除（仅超级管理员），威胁等级可随时调整。
       </p>
 
       {showCreate && (
-        <Modal title="新建竞争公司" onClose={closeModal}>
+        <Modal title={editing ? `编辑竞争公司：${editing.company}` : "新建竞争公司"} onClose={closeModal}>
           <div style={{ display: "grid", gap: 12 }}>
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
               <label style={{ display: "grid", gap: 4, fontSize: 13 }}>

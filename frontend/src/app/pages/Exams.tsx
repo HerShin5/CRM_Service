@@ -125,6 +125,9 @@ export function Exams() {
   const [busyId, setBusyId] = useState("");
   const [formError, setFormError] = useState("");
   const [formMsg, setFormMsg] = useState("");
+  const [taking, setTaking] = useState<{ exam: Exam; attemptId: string; questions: ExamQuestion[] } | null>(null);
+  const [answers, setAnswers] = useState<Record<string, number[]>>({});
+  const [takingBusy, setTakingBusy] = useState(false);
   const q = useQuery("exams", () =>
     apiClient<{ exams: Exam[]; canManage: boolean }>("/api/exams"),
   );
@@ -385,6 +388,43 @@ export function Exams() {
     }
   }
 
+  async function startExam(e: Exam) {
+    setBusyId(e.id); setFormError(""); setFormMsg("");
+    try {
+      const r = await apiClient<{ attempt: { id: string; answers?: Record<string, number | number[]> }; questions: ExamQuestion[] }>(
+        `/api/exams/${encodeURIComponent(e.id)}/start`, { method: "POST", body: "{}" });
+      const saved: Record<string, number[]> = {};
+      for (const [k, v] of Object.entries(r.attempt.answers || {})) saved[k] = Array.isArray(v) ? v : [v];
+      setAnswers(saved);
+      setTaking({ exam: e, attemptId: r.attempt.id, questions: r.questions || [] });
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "开始答题失败");
+    } finally { setBusyId(""); }
+  }
+
+  async function submitExam() {
+    if (!taking) return;
+    const unanswered = taking.questions.filter((qq) => !(answers[qq.id]?.length));
+    if (unanswered.length && !await confirmDialog(`还有 ${unanswered.length} 道题没答，确定交卷吗？`)) return;
+    setTakingBusy(true); setFormError("");
+    try {
+      const payload: Record<string, number | number[]> = {};
+      for (const qq of taking.questions) {
+        const picked = answers[qq.id] || [];
+        payload[qq.id] = qq.questionType === "multiple" ? picked : (picked[0] ?? -1);
+        if (payload[qq.id] === -1) delete payload[qq.id];
+      }
+      const r = await apiClient<{ attempt: { score: number; passed: boolean; correctCount: number; totalQuestions: number } }>(
+        `/api/exam-attempts/${encodeURIComponent(taking.attemptId)}/submit`,
+        { method: "POST", body: JSON.stringify({ answers: payload }) });
+      setFormMsg(`已交卷：${r.attempt.score} 分（答对 ${r.attempt.correctCount}/${r.attempt.totalQuestions}），${r.attempt.passed ? "已通过" : "未通过"}`);
+      setTaking(null);
+      await refresh();
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "交卷失败");
+    } finally { setTakingBusy(false); }
+  }
+
   return (
     <div className="page-grid">
       <div className="page-head">
@@ -433,7 +473,7 @@ export function Exams() {
               { key: "questionCount", label: "题目", render: (e) => `${e.questionCount} 道` },
               { key: "durationMinutes", label: "时长", render: (e) => (e.durationMinutes ? `${e.durationMinutes} 分钟` : "—") },
               { key: "passScore", label: "及格分", render: (e) => (e.passScore !== undefined ? String(e.passScore) : "—") },
-              { key: "passRate", label: "通过率", render: (e) => `${Math.round((e.passRate || 0) * 100)}%` },
+              { key: "passRate", label: "通过率", render: (e) => `${Math.round((e.passRate || 0) <= 1 ? (e.passRate || 0) * 100 : e.passRate)}%` },
               {
                 key: "action",
                 label: "操作",
@@ -451,6 +491,12 @@ export function Exams() {
                       <Button magnetic disabled={busyId === e.id} onClick={() => examAction(e, "publish")}>
                         发布
                       </Button>
+                    )}
+                    {e.status === "published" && (
+                      <Button magnetic disabled={busyId === e.id} onClick={() => startExam(e)}>开始答题</Button>
+                    )}
+                    {e.status !== "published" && (
+                      <span style={{ color: "var(--muted)", fontSize: 12 }}>{e.status === "draft" ? "发布后才能答题" : e.status === "closed" ? "已关闭，不能答题" : "未开始"}</span>
                     )}
                     {canManage && e.status === "published" && (
                       <Button variant="subtle" disabled={busyId === e.id} onClick={() => examAction(e, "close")}>
@@ -578,6 +624,42 @@ export function Exams() {
         </Card>
       )}
 
+      {taking && (
+          <Modal title={`答题：${taking.exam.title}`} onClose={() => setTaking(null)}>
+            <div style={{ display: "grid", gap: 16, maxHeight: "70vh", overflowY: "auto" }}>
+              {taking.questions.length === 0 && <p style={{ margin: 0 }}>这场考试暂无题目。</p>}
+              {taking.questions.map((qq, qi) => (
+                <div key={qq.id} style={{ display: "grid", gap: 8 }}>
+                  <strong style={{ fontSize: 14 }}>{qi + 1}. {questionText(qq)}{qq.questionType === "multiple" ? "（多选）" : ""}</strong>
+                  {(qq.options || []).map((opt, oi) => {
+                    const picked = (answers[qq.id] || []).includes(oi);
+                    return (
+                      <label key={oi} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, cursor: "pointer" }}>
+                        <input
+                          type={qq.questionType === "multiple" ? "checkbox" : "radio"}
+                          name={`q-${qq.id}`}
+                          checked={picked}
+                          onChange={() => setAnswers((prev) => ({
+                            ...prev,
+                            [qq.id]: qq.questionType === "multiple"
+                              ? (picked ? (prev[qq.id] || []).filter((x) => x !== oi) : [...(prev[qq.id] || []), oi])
+                              : [oi],
+                          }))}
+                        />
+                        {String.fromCharCode(65 + oi)}. {opt}
+                      </label>
+                    );
+                  })}
+                </div>
+              ))}
+              {formError && <p style={{ margin: 0, color: "var(--rose)", fontSize: 13 }}>{formError}</p>}
+              <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                <Button variant="subtle" onClick={() => setTaking(null)}>稍后再答</Button>
+                <Button magnetic onClick={submitExam} disabled={takingBusy}>{takingBusy ? "交卷中…" : "交卷"}</Button>
+              </div>
+            </div>
+          </Modal>
+      )}
       {(showCreate || editing) && (
         <Modal title={showCreate ? "新建考试" : `编辑考试：${editing?.title}`} onClose={closeExamForm}>
           <div style={{ display: "grid", gap: 12 }}>

@@ -61,7 +61,9 @@ export function Files() {
 
   const q = useQuery("file-center-stats", () => api.fileCenter.stats());
   const stats = q.data ?? {};
-  const byCategory = (stats.byCategory ?? []) as { category: string; count: number }[];
+  const CATEGORY_LABEL: Record<string, string> = { contract: "合同", quotation: "报价单", product: "产品资料", customer: "客户文件", invoice: "发票", shipping: "物流单据", certificate: "证书资质", other: "其他" };
+  const byCategory = ((stats.byCategory ?? []) as { category: string; label?: string; count: number }[])
+    .map((c) => ({ ...c, category: c.label || CATEGORY_LABEL[c.category] || c.category }));
   const totalFiles = typeof stats.totalFiles === "number" ? stats.totalFiles : byCategory.reduce((s, c) => s + c.count, 0);
   const totalSizeMB =
     typeof stats.totalSize === "number" ? (stats.totalSize / 1024 / 1024).toFixed(1) : "—";

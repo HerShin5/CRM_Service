@@ -82,3 +82,17 @@ export async function appendAuditLog(store: AuditLogStore, input: AuditLogInput)
     return false;
   }
 }
+
+/** 主要业务操作留痕（商机阶段/单据审批/客户线索增删/对接配置等）。
+ *  fire-and-forget：不阻塞主操作，脱敏由 appendAuditLog 统一做。 */
+export function auditOp(
+  store: AuditLogStore,
+  user: { id: string; name: string; teamId: string },
+  action: string,
+  message: string,
+): void {
+  void appendAuditLog(store, {
+    category: "system", action, message,
+    actorId: user.id, actorName: user.name, teamId: user.teamId,
+  }).catch(() => undefined);
+}

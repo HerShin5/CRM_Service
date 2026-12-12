@@ -9,6 +9,7 @@ import {
   type IamScopeMode
 } from "./iam-foundation.js";
 import { loadIamCapabilitySnapshot, type IamCapabilitySnapshot } from "./iam-capabilities.js";
+import { shanghaiWallDateTimeToIso } from "../local-date.js";
 
 type Queryable = mysql.Pool | mysql.PoolConnection;
 type AuditContext = { requestId?: string; ip?: string; reason?: string; ticketNo?: string };
@@ -332,8 +333,10 @@ export function createIamManagementService(pool: mysql.Pool): IamManagementServi
       const tenantId = selectedTenant(actor, query.tenantId);
       await assertTenantOperator(pool, actor, tenantId, isPlatformIdentity(actor) && !actor.teamId ? "platform.audit.read" : "audit.read");
       const limit = Math.max(1, Math.min(200, Number(query.limit || 50)));
-      const [auditRows] = await pool.query(`SELECT id, actor_identity_id, target_type, target_id, action_code, impact_summary, reason, ticket_no, result_status, created_at FROM authorization_audit_events WHERE tenant_id = ? ORDER BY created_at DESC, id DESC LIMIT ${limit}`, [tenantId]);
-      return { tenantId, events: rows<any>(auditRows).map((row) => ({ id: row.id, actorIdentityId: row.actor_identity_id, targetType: row.target_type, targetId: row.target_id, actionCode: row.action_code, impactSummary: row.impact_summary, reason: row.reason, ticketNo: row.ticket_no, resultStatus: row.result_status, createdAt: new Date(row.created_at).toISOString() })) };
+      const [auditRows] = await pool.query(`SELECT a.id, a.actor_identity_id, u.name AS actor_name, a.target_type, a.target_id, a.action_code, a.impact_summary, a.reason, a.ticket_no, a.result_status, a.created_at FROM authorization_audit_events a LEFT JOIN users u ON u.id = a.actor_identity_id WHERE a.tenant_id = ? ORDER BY a.created_at DESC, a.id DESC LIMIT ${limit}`, [tenantId]);
+      // created_at 由 NOW(3) 写上海墙钟，只换算一次（此前当 UTC 再转上海，快 8~16 小时）；
+      // 操作人给姓名（此前只有 id，前端字段名还对不上，显示为空）。
+      return { tenantId, events: rows<any>(auditRows).map((row) => ({ id: row.id, actorId: row.actor_identity_id, actorIdentityId: row.actor_identity_id, actorName: row.actor_name || "系统/已删除账号", targetType: row.target_type, targetId: row.target_id, targetName: row.impact_summary || row.target_id, action: row.action_code, actionCode: row.action_code, impactSummary: row.impact_summary, reason: row.reason, ticketNo: row.ticket_no, resultStatus: row.result_status, createdAt: shanghaiWallDateTimeToIso(row.created_at) })) };
     },
     async evaluatePreview(actor, input) {
       const tenantId = selectedTenant(actor, input.objectTenantId || actor.teamId);

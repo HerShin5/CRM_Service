@@ -1480,7 +1480,7 @@ export function registerMailRoutes(app: Express) {
         company
       });
     } catch (error) {
-      res.status(502).json({ message: error instanceof Error ? error.message : "AI 生成失败" });
+      res.status(502).json({ message: error instanceof Error && /ENOENT|codebuddy|spawn|未开通|不存在/.test(error.message) ? "邮件 AI 未开通：服务器上还没装好/没配好本地 AI 工具，配好后才能用 AI 生成；手写邮件不受影响。" : error instanceof Error ? error.message : "AI 生成失败" });
     }
   }));
 
@@ -1538,7 +1538,7 @@ export function registerMailRoutes(app: Express) {
       const result = await runCliSummary(prompt, { timeoutMs: 120_000, teamId: req.user!.teamId });
       res.json({ text: result.text, model: result.model, durationMs: result.durationMs });
     } catch (error) {
-      res.status(502).json({ message: error instanceof Error ? error.message : "AI 生成失败" });
+      res.status(502).json({ message: error instanceof Error && /ENOENT|codebuddy|spawn|未开通|不存在/.test(error.message) ? "邮件 AI 未开通：服务器上还没装好/没配好本地 AI 工具，配好后才能用 AI 生成；手写邮件不受影响。" : error instanceof Error ? error.message : "AI 生成失败" });
     }
   }));
 

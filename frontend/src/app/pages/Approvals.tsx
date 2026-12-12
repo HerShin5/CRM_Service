@@ -8,6 +8,8 @@ import { apiClient } from "../api";
 import { invalidateQueries, useAuth, useQuery, safeRandomUUID} from "../store";
 import { Badge, Button, Card, EmptyState, ErrorState, Input, Spinner, Table } from "../components/ui";
 import { confirmDialog } from "../components/Confirm";
+import { navigate } from "../router";
+import { TripleApprovalProgress, type TripleApprovalVote } from "../components/TripleApproval";
 
 interface ApprovalInstance {
   id: string;
@@ -80,6 +82,12 @@ export function Approvals() {
     apiClient<{ tasks: ApprovalTask[] }>("/api/v1/approval-tasks?status=pending"),
   );
   const instances = iq.data?.instances ?? [];
+  // 单据三方审批是独立于通用审批流的另一套（财务/主管/老板各一票），
+  // 此前审批中心只读通用实例，单据提交后这里永远 0 条。现合并展示待审单据。
+  const dq = useQuery("approvals-documents", () =>
+    apiClient<{ documents: Array<{ id: string; number: string; type: string; title?: string; status: string; submittedByName?: string; submittedAt?: string; approvalVotes?: TripleApprovalVote[] }> }>("/api/trade-documents"),
+  );
+  const pendingDocs = (dq.data?.documents ?? []).filter((d) => d.status === "pending_approval");
   const pendingByInstance = useMemo(() => {
     const map = new Map<string, ApprovalTask>();
     for (const t of tq.data?.tasks ?? []) {
@@ -104,6 +112,7 @@ export function Approvals() {
   const refresh = () => {
     invalidateQueries("approvals");
     invalidateQueries("approval-tasks");
+    invalidateQueries("approvals-documents");
     iq.refetch();
     tq.refetch();
   };
@@ -157,7 +166,7 @@ export function Approvals() {
           <h1>审批中心</h1>
           <p>
             {iq.data
-              ? `${rows.length} 条审批 · 待我审批 ${pendingByInstance.size} 条`
+              ? `${rows.length + pendingDocs.length} 条审批 · 待我审批 ${pendingByInstance.size} 条 · 单据待三方审批 ${pendingDocs.length} 张`
               : "加载中"}
             · 待我审批的事项可直接同意或驳回
           </p>
@@ -173,13 +182,27 @@ export function Approvals() {
 
       {actionError && <p style={{ margin: 0, color: "var(--rose)", fontSize: 13 }}>{actionError}</p>}
 
+      {pendingDocs.length > 0 && (
+        <Card title="单据三方审批（财务 / 销售主管 / 老板各一票）">
+          <Table
+            columns={[
+              { key: "number", label: "单据", render: (r: typeof pendingDocs[number]) => <span className="cell-primary">{r.number} · {r.title || r.type}</span> },
+              { key: "submittedByName", label: "提交人", render: (r: typeof pendingDocs[number]) => r.submittedByName || "—" },
+              { key: "votes", label: "三方进度", render: (r: typeof pendingDocs[number]) => <TripleApprovalProgress votes={r.approvalVotes} /> },
+              { key: "submittedAt", label: "提交时间", render: (r: typeof pendingDocs[number]) => formatTime(r.submittedAt) },
+              { key: "go", label: "操作", render: () => <button className="btn btn-ghost" onClick={() => navigate("/documents")}>去单据页投票</button> },
+            ]}
+            rows={pendingDocs}
+          />
+        </Card>
+      )}
       <Card>
         {loading ? (
           <Spinner />
         ) : error ? (
           <ErrorState error={error} onRetry={refresh} />
         ) : rows.length === 0 ? (
-          <EmptyState title="没有审批" hint="有人发起审批（报价、折扣、客户转移等）后，会出现在这里。" />
+          <EmptyState title="没有审批" hint={pendingDocs.length ? "通用审批暂无；上方有单据待三方审批。" : "有人发起审批（报价、折扣、客户转移、单据三方审批等）后，会出现在这里。"} />
         ) : (
           <Table<ApprovalInstance>
             columns={[

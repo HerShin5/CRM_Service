@@ -401,7 +401,17 @@ export function registerReportsRoutes(app: Express) {
       const userDeals = store.deals.filter((d) => d.ownerId === user.id);
       const wonDeals = userDeals.filter((d) => d.stage === "成交" && new Date(d.stageChangedAt).getTime() >= from && new Date(d.stageChangedAt).getTime() < to);
       const wonAmount = wonDeals.reduce((sum, d) => sum + d.amount, 0);
-      const newCustomers = store.leads.filter((l) => l.ownerId === user.id && l.convertedCustomerId && new Date(l.createdAt).getTime() >= from && new Date(l.createdAt).getTime() < to).length;
+      // 新增客户 = 周期内新建/认领到名下的客户（手工新建也算，不只线索转化），按客户去重。
+      const newCustomerIds = new Set<string>();
+      for (const c of store.customers) {
+        if (c.ownerId !== user.id) continue;
+        const at = Date.parse(c.createdAt || c.claimedAt || "");
+        if (!Number.isNaN(at) && at >= from && at < to) newCustomerIds.add(c.id);
+      }
+      for (const l of store.leads) {
+        if (l.ownerId === user.id && l.convertedCustomerId && new Date(l.createdAt).getTime() >= from && new Date(l.createdAt).getTime() < to) newCustomerIds.add(l.convertedCustomerId);
+      }
+      const newCustomers = newCustomerIds.size;
       const totalDeals = userDeals.filter((d) => d.stage !== "丢单" && !d.archivedAt).length;
       const wonTotal = userDeals.filter((d) => d.stage === "成交").length;
       const conversionRate = totalDeals > 0 ? Math.round((wonTotal / totalDeals) * 100) : 0;

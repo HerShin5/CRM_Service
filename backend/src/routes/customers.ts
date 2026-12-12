@@ -39,6 +39,7 @@ import {
 } from "../server-core.js";
 import { shanghaiDateKeyPlusDays, shanghaiToday } from "../local-date.js";
 import { pageMeta, paginate, parsePagination } from "../pagination.js";
+import { auditOp } from "../audit-log.js";
 
 function publicPoolCustomersFor(user: SessionUser) {
   if (isPlatformIdentity(user) && !user.teamId) return [];
@@ -48,9 +49,25 @@ function publicPoolCustomersFor(user: SessionUser) {
 }
 
 function customerPoolCounts(user: SessionUser) {
+  const mine = ownedCustomersFor(user, "mine");
+  const team = ownedCustomersFor(user, "team");
+  const tabCount = (list: typeof team, tab: string) => list.filter((c) => {
+    if (tab === "won") return c.lifecycleStatus === "won";
+    if (tab === "pending") return c.lifecycleStatus !== "won" && c.stage === "询盘";
+    if (tab === "following") return c.lifecycleStatus !== "won" && c.stage !== "询盘" && c.stage !== "丢单";
+    return true;
+  }).length;
+  // 计数口径统一：范围数与页签数都按全量（不受当前页签/关键词影响），
+  // 切页签后「我的/团队」不会跟着变 0；前端直接展示这份同源计数。
   return {
-    mineCount: ownedCustomersFor(user).length,
-    publicCount: publicPoolCustomersFor(user).length
+    mineCount: mine.length,
+    teamCount: team.length,
+    publicCount: publicPoolCustomersFor(user).length,
+    scopeCounts: { mine: mine.length, team: team.length, public: publicPoolCustomersFor(user).length },
+    tabCounts: {
+      mine: { all: tabCount(mine, "all"), following: tabCount(mine, "following"), won: tabCount(mine, "won"), pending: tabCount(mine, "pending") },
+      team: { all: tabCount(team, "all"), following: tabCount(team, "following"), won: tabCount(team, "won"), pending: tabCount(team, "pending") },
+    },
   };
 }
 
@@ -595,6 +612,7 @@ export function registerCustomersRoutes(app: Express) {
       teamId: req.user!.teamId,
       nextReminder: "明天 10:00",
       wecomBound: false,
+      createdAt: now,
       // lifecycleStatus 由 schema default("open") 提供：新增默认未成交，表单选了已成交则随 body 带入
       wonAt: body.lifecycleStatus === "won" ? now : undefined,
       ...body,
@@ -603,6 +621,7 @@ export function registerCustomersRoutes(app: Express) {
     };
     store.customers.unshift(customer);
     await store.persist();
+    auditOp(store, req.user!, "新建客户", `新建客户「${customer.company}」`);
     // 飞书推送（fire-and-forget，推失败不影响新建客户）。
     void notifyFeishuEvent(req.user!.teamId, "new_customer", {
       company: customer.company,

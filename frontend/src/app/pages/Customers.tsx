@@ -111,11 +111,13 @@ export function Customers() {
   useEffect(() => { setPage(1); }, [scope, tab, debouncedKeyword]);
   const q = useQuery(
     `customers-${scope}-${tab}-${debouncedKeyword}-${page}`,
-    () => apiClient<{ customers: Customer[]; total: number }>(
+    () => apiClient<{ customers: Customer[]; total: number; scopeCounts?: Record<string, number>; tabCounts?: Record<string, Record<string, number>> }>(
       `/api/customers?scope=${scope}&tab=${tab}&page=${page}&pageSize=20${debouncedKeyword ? `&q=${encodeURIComponent(debouncedKeyword)}` : ""}`,
     ),
   );
   const total = q.data?.total ?? 0;
+  const scopeCounts = q.data?.scopeCounts;
+  const tabCounts = q.data?.tabCounts?.[scope === "public" ? "team" : scope];
   const dealsQ = useQuery("deals", () => api.deals.list());
   const nextAtByCustomer = useMemo(() => {
     const map = new Map<string, string>();
@@ -176,14 +178,19 @@ export function Customers() {
   };
 
   const openEdit = (c: Customer) => {
+    // 来源回显：存的是「其他：说明」或不在选项里的自定义值时，
+    // 还原成「其他 + 说明」，不再回显空/串列。
+    const rawSource = (c.source || "").trim();
+    const isPreset = (CUSTOMER_SOURCES as readonly string[]).includes(rawSource);
+    const customNote = rawSource.startsWith("其他：") ? rawSource.slice(3) : rawSource.startsWith("其他:") ? rawSource.slice(3) : !isPreset && rawSource ? rawSource : "";
     setForm({
       company: c.company,
       country: c.country,
       contact: c.contact,
       contactMethod: c.contactMethod || "whatsapp",
       contactValue: contactValueOf(c),
-      source: c.source || "",
-      sourceCustom: "",
+      source: customNote ? "其他" : rawSource,
+      sourceCustom: customNote,
       customerNumber: c.customerNumber || "",
       grade: (c.grade || "C") as "S" | "A" | "B" | "C" | "D",
       tags: [...(c.tags || [])],
@@ -199,7 +206,11 @@ export function Customers() {
       setSaveError("公司、国家、联系人必填。");
       return;
     }
-    const source = form.source === "其他" ? form.sourceCustom.trim() : form.source;
+    if (form.source === "其他" && !form.sourceCustom.trim()) {
+      setSaveError("来源选了「其他」，请填写具体来源说明。");
+      return;
+    }
+    const source = form.source === "其他" ? `其他：${form.sourceCustom.trim()}` : form.source;
     const contactValue = form.contactValue.trim();
     const contactFields: Partial<Customer> =
       form.contactMethod === "whatsapp" ? { whatsapp: contactValue }
@@ -278,16 +289,16 @@ export function Customers() {
       <div className="page-head">
         <div>
           <h1>客户</h1>
-          <p>{q.data ? `${total} 个客户` : "加载中"} · 范围决定你能看到谁的客户</p>
+          <p>{q.data ? `当前筛选 ${total} 个 · 本范围共 ${scopeCounts?.[scope] ?? total} 个` : "加载中"} · 范围决定你能看到谁的客户</p>
         </div>
         <Button magnetic onClick={openCreate}>新建客户</Button>
       </div>
 
       <div className="toolbar">
         <Select value={scope} onChange={(e) => setScope(e.target.value as typeof scope)} aria-label="范围" style={{ width: 160 }}>
-          <option value="mine">我的客户</option>
-          <option value="team">团队客户</option>
-          <option value="public">公共池</option>
+          <option value="mine">我的客户{scopeCounts ? `（${scopeCounts.mine ?? 0}）` : ""}</option>
+          <option value="team">团队客户{scopeCounts ? `（${scopeCounts.team ?? 0}）` : ""}</option>
+          <option value="public">公共池{scopeCounts ? `（${scopeCounts.public ?? 0}）` : ""}</option>
         </Select>
         <Input placeholder="搜索公司、联系人、国家…" value={keyword} onChange={(e) => setKeyword(e.target.value)} style={{ width: 280 }} />
       </div>
@@ -315,13 +326,13 @@ export function Customers() {
                     className={tab === t.key ? "on" : undefined}
                     onClick={() => setTab(t.key)}
                   >
-                    {t.label}
+                    {t.label}{tabCounts ? ` ${tabCounts[t.key] ?? 0}` : ""}
                   </button>
                 ))}
               </div>
             </div>
             {filtered.length === 0 ? (
-              <EmptyState compact title="没有符合的客户" hint="换个签页、范围或关键词试试，也可以新建一个客户。" />
+              <EmptyState compact title="当前筛选下没有客户" hint={tabCounts ? `本范围共 ${tabCounts.all ?? 0} 个（跟进中 ${tabCounts.following ?? 0} · 已成交 ${tabCounts.won ?? 0} · 待联系 ${tabCounts.pending ?? 0}），换个签页看看。` : "换个签页、范围或关键词试试，也可以新建一个客户。"} />
             ) : (
           <Table<Customer>
             columns={[

@@ -14,7 +14,7 @@ import { AccessControlOverviewError, buildAccessControlOverview } from "../acces
 import { type CrmStore, getStore } from "../store.js";
 import { activeProspectRunsForOwner } from "../prospect-run-guards.js";
 import { accountUser, asyncRoute, requestCorrelationId } from "../server-core.js";
-import { appendAuditLog } from "../audit-log.js";
+import { appendAuditLog, auditOp } from "../audit-log.js";
 
 
 /**
@@ -357,7 +357,11 @@ export function registerIamRoutes(app: Express) {
       seatLimit: z.number().int().min(1).max(10000).optional(),
       reason: z.string().trim().min(2).max(500).optional()
     }).parse(req.body);
-    await sendPlatformAction(res, () => service.createTenant(req.user!, body, platformMutationContext(req)), "公司创建失败");
+    await sendPlatformAction(res, async () => {
+      const result = await service.createTenant(req.user!, body, platformMutationContext(req));
+      auditOp(getStore(), req.user!, "新建租户", `新建租户「${body.name}」（${body.code}）`);
+      return result;
+    }, "公司创建失败");
   }));
 
   app.post("/api/platform/v1/tenants/:id/bootstrap-admin", requireAuth, asyncRoute(async (req, res) => {

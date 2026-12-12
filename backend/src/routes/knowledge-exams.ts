@@ -1259,7 +1259,7 @@ export function registerKnowledgeExamsRoutes(app: Express) {
   app.post("/api/exams/:id/start", requireAuth, asyncRoute(async (req, res) => {
     const store = getStore();
     const exam = store.exams.find((item) => item.id === req.params.id);
-    if (!exam || !canAccessExam(req.user!, exam) || canManageTraining(req.user) && !examAssignmentFor(exam.id, req.user!.id)) {
+    if (!exam || !canAccessExam(req.user!, exam)) {
       res.status(404).json({ message: "考试不存在或未分配给当前账号" });
       return;
     }

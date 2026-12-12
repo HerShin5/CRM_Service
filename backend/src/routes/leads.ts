@@ -43,6 +43,7 @@ import {
   websiteLeadLimiter
 } from "../server-core.js";
 import { shanghaiDateKeyPlusDays } from "../local-date.js";
+import { auditOp } from "../audit-log.js";
 
 const WEBSITE_LEAD_SIGNATURE_WINDOW_SECONDS = 5 * 60;
 
@@ -375,6 +376,7 @@ export function registerLeadsRoutes(app: Express) {
     }
     const { lead, sourceEvent, duplicate: sourceDuplicate } = createLeadFromSource(req.user!, body);
     await store.persist();
+    auditOp(store, req.user!, "新建线索", `新建线索「${lead.company}」`);
     // 飞书推送（fire-and-forget，推失败不影响新建线索）。
     void notifyFeishuEvent(req.user!.teamId, "new_lead", {
       company: lead.company,
@@ -870,6 +872,7 @@ export function registerLeadsRoutes(app: Express) {
       createdAt: now
     });
     await store.persist();
+    auditOp(store, req.user!, "线索转化", `线索「${lead.company}」转化为客户「${customer.company}」${deal ? `并创建商机「${deal.title}」` : ""}`);
     // 线索转化为客户 = 最强意向信号，推飞书（fire-and-forget）。
     void notifyFeishuEvent(req.user!.teamId, "high_intent", {
       company: lead.company,

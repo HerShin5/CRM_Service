@@ -85,7 +85,7 @@ export function Tools() {
         },
       );
       setResult(data.translation);
-      if (!data.translated && data.reason) setFormError(data.reason);
+      if (!data.translated && data.reason) setFormError(data.reason === "no_model" ? "翻译未开通：还没配置 AI 翻译模型，配好后才能翻译；原文已保留。" : data.reason);
       invalidateQueries("tools-translation-history");
       await historyQ.refetch();
     } catch (err) {

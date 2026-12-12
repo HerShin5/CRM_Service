@@ -122,11 +122,32 @@ app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
     return;
   }
   if (error instanceof z.ZodError) {
-    // 二开改动 2026-12-07：把第一条具体校验原因拼进 message，否则前端只看到
-    // 笼统的「参数格式错误」，用户不知道是密码不够长还是邮箱不对。
+    // 校验报错必须指到字段、说人话：英文 zod 原文（如
+    // "Invalid input: expected string, received undefined"）不许直接上屏。
+    const FIELD_LABEL: Record<string, string> = {
+      stage: "阶段", result: "推进结果", nextAction: "下一步动作", nextActionAt: "下一步时间",
+      expectedCloseAt: "预计成交日期", transitionReason: "变更原因", wonReason: "成交依据",
+      name: "名称", baseUrl: "基础 URL（回调地址）", direction: "方向", authType: "鉴权方式",
+      authName: "请求头名", title: "标题", company: "公司", country: "国家", contact: "联系人",
+      email: "邮箱", phone: "电话", message: "指令内容", text: "内容", note: "备注",
+      quantity: "数量", unitPrice: "单价", currency: "币种", buyer: "买方", seller: "卖方",
+      number: "单据号", issueDate: "出单日期", items: "明细", days: "天数", dueAt: "提醒时间",
+      password: "密码", username: "用户名", role: "角色", source: "来源", intent: "意向",
+      status: "状态", category: "类目", sourceUrl: "资料链接", recipient: "发送对象",
+    };
     const first = error.issues[0];
-    const detail = first?.message ? `：${first.message}` : "";
-    res.status(400).json({ message: `参数格式错误${detail}`, issues: error.issues });
+    const field = first?.path?.length ? String(first.path[first.path.length - 1]) : "";
+    const label = FIELD_LABEL[field] || field || "参数";
+    const raw = first?.message || "";
+    const detail = /received undefined|required/i.test(raw) ? "必填，还没填"
+      : /expected string/i.test(raw) ? "须填写文字"
+      : /expected number|expected int/i.test(raw) ? "须填写数字"
+      : /too small|at least/i.test(raw) ? "填写太短或太小"
+      : /too big|at most/i.test(raw) ? "填写太长或太大"
+      : /invalid enum|invalid option/i.test(raw) ? "不在可选范围内，请重新选择"
+      : /invalid/i.test(raw) ? "格式不正确"
+      : raw && /[\u4e00-\u9fff]/.test(raw) ? raw : "格式不正确";
+    res.status(400).json({ message: `请检查「${label}」：${detail}`, field, issues: error.issues });
     return;
   }
   if (typeof error === "object" && error && "type" in error && error.type === "entity.too.large") {

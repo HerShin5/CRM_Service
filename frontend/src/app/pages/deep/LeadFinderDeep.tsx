@@ -618,7 +618,7 @@ function LfindTab({ goal }: { goal: string }) {
       setResult(r);
       setNotice(`${s(r.message) || "Lfind 任务已创建"}。${s(r.suggestion)}`);
     } catch (e) {
-      setError(`${errMsg(e, "创建 Lfind 任务失败")}（本地 Runner 未配置时后端会明确拦截，请到集成中心配 Runner）`);
+      setError(/未配置|未开通|Runner|runner/.test(errMsg(e, "")) ? "Lfind 深入查询未开通：本地 Runner 还没配好，配好后才能用；其他搜客方式不受影响。" : errMsg(e, "创建 Lfind 任务失败"));
     } finally { setBusy(false); }
   }
   async function sync() {
@@ -634,7 +634,7 @@ function LfindTab({ goal }: { goal: string }) {
   return (
     <div className="deep-grid">
       <p className="deep-muted" style={{ margin: 0 }}>
-        Lfind 是本地 Runner 上的 AI 深入查询：按目标自己查公开来源并回结构化候选。Runner 未配置时这里会明确报错。
+        Lfind 是本地 Runner 上的 AI 深入查询：按目标自己查公开来源并回结构化候选。Runner 没配好时这里会标「未开通」。
       </p>
       <div className="deep-cols">
         <Field label="产品关键词"><Input value={form.productKeywords} onChange={(e) => setForm({ ...form, productKeywords: e.target.value })} /></Field>
