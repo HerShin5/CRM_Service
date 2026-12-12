@@ -6509,10 +6509,13 @@ export function matchReminderRule(targetOwnerId: string, rule: { ruleType?: stri
     const activities = store.customerActivities
       .filter((activity) => activity.customerId === customer.id)
       .sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime());
-    const baseText = activities[0]?.createdAt;
+    const baseText = activities[0]?.createdAt || customer.createdAt || customer.claimedAt || "";
     if (!baseText) {
-      // 从未跟进过的客户（没有任何活动记录）：视为已逾期，立即生成提醒；固定触发标识避免每次运行重复生成
-      result.push({ customer, dueAt: currentMinuteText(), triggerKey: `${customer.id}:never:${unitKey}` });
+      // 从未跟进且没有建档/认领时间：无从证明已闲置满规则天数（如 365 天），
+      // 只有 0 天规则才立即命中，避免长周期规则误报。
+      if (durationMs <= 0) {
+        result.push({ customer, dueAt: currentMinuteText(), triggerKey: `${customer.id}:never:${unitKey}` });
+      }
       return;
     }
     const due = new Date(new Date(baseText).getTime() + durationMs);

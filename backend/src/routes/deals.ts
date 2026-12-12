@@ -18,6 +18,7 @@ import { ensureOrderForWonDeal } from "../order-service.js";
 import { asyncRoute, createDealEvent, customerWithPipeline, dealProductSummary, findWritableCustomer } from "../server-core.js";
 import { shanghaiToday } from "../local-date.js";
 import { pageMeta, paginate, parsePagination } from "../pagination.js";
+import { auditOp } from "../audit-log.js";
 
 function ensureDealCustomerWritable(
   user: SessionUser,
@@ -303,20 +304,29 @@ export function registerDealsRoutes(app: Express) {
   app.patch("/api/deals/:id/stage", requireAuth, asyncRoute(async (req, res) => {
     const schema = z.object({
       stage: z.enum(dealStages),
-      result: z.string().trim().min(1).max(2000),
-      nextAction: z.string().trim().min(1).max(200),
-      nextActionAt: z.string().trim().min(1),
+      // 下拉/拖拽只传 stage 也能推进：结果与下一步缺省时用商机现有值兜底，
+      // 不再因少传字段报英文校验错（前端弹窗会带齐，这里是第二道保险）。
+      result: z.string().trim().max(2000).optional().default(""),
+      nextAction: z.string().trim().max(200).optional().default(""),
+      nextActionAt: z.string().trim().optional().default(""),
       expectedCloseAt: z.string().trim().optional().default(""),
       transitionReason: z.string().trim().optional().default(""),
       wonReason: z.string().trim().optional().default("")
     });
     const store = getStore();
-    const body = schema.parse(req.body);
+    const parsed = schema.parse(req.body);
     const deal = store.deals.find((item) => item.id === req.params.id);
     if (!deal || !canSeeOwner(req.user!, deal.ownerId, deal.teamId)) {
       res.status(404).json({ message: "商机不存在" });
       return;
     }
+    const body = {
+      ...parsed,
+      result: parsed.result || `阶段推进到「${parsed.stage}」`,
+      nextAction: parsed.nextAction || deal.nextAction || "继续跟进",
+      nextActionAt: parsed.nextActionAt || deal.nextActionAt || new Date(Date.now() + 86400000).toISOString().slice(0, 10),
+      expectedCloseAt: parsed.expectedCloseAt || deal.expectedCloseAt || "",
+    };
     if (!ensureDealCustomerWritable(req.user!, deal, res)) return;
     if (deal.archivedAt) {
       res.status(400).json({ message: "已归档商机不能推进阶段" });
@@ -402,6 +412,7 @@ export function registerDealsRoutes(app: Express) {
       }
     }
     await store.persist();
+    auditOp(store, req.user!, "商机阶段变更", `商机「${deal.title}」${fromStage} → ${body.stage}`);
     const customer = store.customers.find((item) => item.id === deal.customerId && item.teamId === deal.teamId);
     res.json({ deal, customer: customer ? customerWithPipeline(customer, req.user!) : null });
   }));

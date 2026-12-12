@@ -843,6 +843,8 @@ export interface Customer {
   defaultIncoterm: string;
   defaultPaymentTerm: string;
   poolStatus?: "owned" | "public";
+  /** 新建时刻（ISO）；老数据可能没有，排行新增客户按它/认领时刻计。 */
+  createdAt?: string;
   previousOwnerId?: string;
   releasedBy?: string;
   releasedAt?: string;

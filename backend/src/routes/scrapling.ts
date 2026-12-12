@@ -71,7 +71,7 @@ export function registerScraplingRoutes(app: Express) {
       maxItems: config.maxItems,
       message: available
         ? "Scrapling 可用，可以抓取网页"
-        : "Scrapling 未安装：请在服务器上执行 pip install scrapling"
+        : "网页抓取未开通：服务器上还没装抓取工具（Scrapling），装好后才能抓取；其他搜客方式不受影响"
     });
   }));
 
@@ -112,7 +112,7 @@ export function registerScraplingRoutes(app: Express) {
       res.json({ ok: true, result });
     } catch (error) {
       const message = error instanceof Error ? error.message : "抓取失败";
-      if (message.includes("Scrapling 未安装")) {
+      if (message.includes("未开通")) {
         res.status(501).json({ ok: false, message });
         return;
       }
@@ -181,7 +181,7 @@ export function registerScraplingRoutes(app: Express) {
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : "抓取失败";
-      if (message.includes("Scrapling 未安装")) {
+      if (message.includes("未开通")) {
         res.status(501).json({ ok: false, message });
         return;
       }

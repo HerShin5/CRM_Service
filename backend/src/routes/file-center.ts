@@ -27,6 +27,7 @@ import { z } from "zod";
 import { requireAuth } from "../auth.js";
 import { asyncRoute } from "../server-core.js";
 import { getStore } from "../store.js";
+import { getFileRepository } from "../file-storage.js";
 import {
   fileCategorySchema,
   fileLinkSchema,
@@ -137,12 +138,42 @@ export function registerFileCenterRoutes(app: Express): void {
 
   // 文件统计
   app.get("/api/file-center/stats", requireAuth, asyncRoute(async (req, res) => {
-    const store = getStore();
     const teamId = req.user!.teamId;
-    // 从 store 的文件元数据计算（实际文件列表由 file-storage 提供）
-    const files = (store as unknown as { files?: Array<{ teamId?: string; category?: string; visibility?: string; size?: number; createdAt?: string }> }).files ?? [];
-    const teamFiles = files.filter((f) => f.teamId === teamId);
-    const stats = computeFileCenterStats(teamFiles, teamId);
-    res.json({ ok: true, stats });
+    // 真实文件在 file-storage 仓库里（store.files 不存在，此前分类计数永远 0）；
+    // 按标签/文件名关键词归类，与文件列表同一数据源。响应同时平铺 stats 字段，
+    // 前端不再因 {stats:{...}} 包一层而读不到。
+    const repository = getFileRepository();
+    let files: Array<{ category: string; visibility: string; size: number; createdAt: string }> = [];
+    if (repository) {
+      const page = await repository.queryFiles({
+        scope: { userId: req.user!.id, teamId, isAdmin: ["admin", "super_admin", "manager"].includes(req.user!.role) },
+        status: "active", limit: 200, offset: 0,
+      });
+      const all = [...page.items];
+      for (let offset = 200; offset < page.total; offset += 200) {
+        const next = await repository.queryFiles({
+          scope: { userId: req.user!.id, teamId, isAdmin: ["admin", "super_admin", "manager"].includes(req.user!.role) },
+          status: "active", limit: 200, offset,
+        });
+        all.push(...next.items);
+      }
+      const categorize = (name: string, tags: string[]): string => {
+        const text = `${name} ${tags.join(" ")}`.toLowerCase();
+        if (/合同|contract/.test(text)) return "contract";
+        if (/报价|quotation|quote/.test(text)) return "quotation";
+        if (/发票|invoice/.test(text)) return "invoice";
+        if (/装箱|提单|物流|shipping|packing/.test(text)) return "shipping";
+        if (/证书|资质|certificate|cert/.test(text)) return "certificate";
+        if (/产品|product|catalog/.test(text)) return "product";
+        if (/客户|customer/.test(text)) return "customer";
+        return "other";
+      };
+      files = all.map((f) => ({
+        category: categorize(f.originalName || "", f.tags || []),
+        visibility: f.visibility, size: f.size, createdAt: f.createdAt,
+      }));
+    }
+    const stats = computeFileCenterStats(files, teamId);
+    res.json({ ok: true, ...stats, stats });
   }));
 }

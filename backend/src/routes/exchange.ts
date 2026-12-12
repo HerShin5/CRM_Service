@@ -15,6 +15,7 @@ import { getStore } from "../store.js";
 import { type LeadIntake, asyncRoute, createLeadFromSource, findDuplicateLead } from "../server-core.js";
 // P0-3 FIX (2026-12-06): Import SSRF protection to validate outbound URLs
 import { assertPublicHttpUrl, fetchPublicPinned } from "../outbound-security.js";
+import { auditOp } from "../audit-log.js";
 
 // ---------------------------------------------------------------------------
 // 系统对接模块：对接方管理 + 报文收发 + 报文日志
@@ -81,26 +82,42 @@ function publicExchangeMessage(message: ExchangeMessage): ExchangeMessage {
   };
 }
 
-function exchangeEndpointPayload(body: unknown) {
-  const schema = z.object({
+function exchangeEndpointPayload(body: unknown, partial = false) {
+  const fields = {
     name: z.string().trim().min(1).max(120),
-    direction: z.enum(["outbound", "inbound", "both"]).default("outbound"),
-    baseUrl: z.string().trim().max(500).default(""),
-    authType: z.enum(["none", "bearer", "header"]).default("none"),
-    authName: z.string().trim().max(120).default(""),
-    authSecret: z.string().max(500).default(""),
-    extraHeaders: z.record(z.string(), z.string().max(500)).default({}),
-    description: z.string().trim().max(500).default(""),
-    onReceive: z.enum(["log", "create_lead"]).default("log"),
-    enabled: z.boolean().default(true),
+    direction: z.enum(["outbound", "inbound", "both"]),
+    baseUrl: z.string().trim().max(500),
+    authType: z.enum(["none", "bearer", "header"]),
+    authName: z.string().trim().max(120),
+    authSecret: z.string().max(500),
+    extraHeaders: z.record(z.string(), z.string().max(500)),
+    description: z.string().trim().max(500),
+    onReceive: z.enum(["log", "create_lead"]),
+    enabled: z.boolean(),
     // PATCH 时 authSecret 留空 = 保留原密钥（列表不回显密钥，编辑保存不能把密钥清空）；
     // 确要清空密钥显式传 clearAuthSecret: true。
-    clearAuthSecret: z.boolean().default(false),
-    clearExtraHeaders: z.boolean().default(false)
+    clearAuthSecret: z.boolean(),
+    clearExtraHeaders: z.boolean()
+  };
+  const schema = z.object({
+    ...fields,
+    direction: fields.direction.default("outbound"),
+    baseUrl: fields.baseUrl.default(""),
+    authType: fields.authType.default("none"),
+    authName: fields.authName.default(""),
+    authSecret: fields.authSecret.default(""),
+    extraHeaders: fields.extraHeaders.default({}),
+    description: fields.description.default(""),
+    onReceive: fields.onReceive.default("log"),
+    enabled: fields.enabled.default(true),
+    clearAuthSecret: fields.clearAuthSecret.default(false),
+    clearExtraHeaders: fields.clearExtraHeaders.default(false)
   });
-  const parsed = schema.parse(body);
+  // partial 不能用 schema.partial()：zod 的 default 在 partial 下仍会填值，
+  // 只传 enabled 时会把 direction 等冲成默认值。单独建无默认值的 partial schema。
+  const parsed = (partial ? z.object(fields).partial() : schema).parse(body) as Partial<z.infer<typeof schema>>;
   let extraHeadersJson = "{}";
-  if (Object.keys(parsed.extraHeaders).length) {
+  if (parsed.extraHeaders && Object.keys(parsed.extraHeaders).length) {
     try {
       extraHeadersJson = JSON.stringify(parsed.extraHeaders);
     } catch {
@@ -176,14 +193,18 @@ export function registerExchangeRoutes(app: Express) {
     if (!canManageExchange(req)) { denyExchange(res); return; }
     const repository = exchangeRepositoryOr500(res);
     if (!repository) return;
-    const input = exchangeEndpointPayload(req.body);
+    const input = exchangeEndpointPayload(req.body) as Required<ReturnType<typeof exchangeEndpointPayload>>;
+    if (input.direction !== "inbound" && !input.baseUrl) {
+      res.status(400).json({ message: "请填写「基础 URL（回调地址）」：出站/双向对接方必填；纯入站可不填，请把方向改成入站。", field: "baseUrl" });
+      return;
+    }
     // P0-3 FIX (2026-12-06): Validate baseUrl at creation time to prevent SSRF.
     // Blocks private IPs, localhost, and cloud metadata endpoints.
     if (input.baseUrl) {
       try {
         await assertPublicHttpUrl(input.baseUrl);
       } catch (error) {
-        res.status(400).json({ message: error instanceof Error ? error.message : "URL 不允许访问内网地址" });
+        res.status(400).json({ message: `请检查「基础 URL（回调地址）」：${error instanceof Error ? error.message : "URL 不允许访问内网地址"}`, field: "baseUrl" });
         return;
       }
     }
@@ -201,6 +222,7 @@ export function registerExchangeRoutes(app: Express) {
       onReceive: input.onReceive,
       enabled: input.enabled
     });
+    auditOp(getStore(), req.user!, "新建对接方", `新建对接方「${endpoint.name}」（${endpoint.direction}）`);
     res.json({ endpoint: publicExchangeEndpoint(endpoint) });
   }));
 
@@ -208,14 +230,25 @@ export function registerExchangeRoutes(app: Express) {
     if (!canManageExchange(req)) { denyExchange(res); return; }
     const repository = exchangeRepositoryOr500(res);
     if (!repository) return;
-    const input = exchangeEndpointPayload(req.body);
+    // PATCH 允许只传部分字段（如启停只传 enabled），缺省字段保留原值。
+    const input = exchangeEndpointPayload(req.body, true);
+    const existing = await repository.getEndpoint(req.params.id, req.user!.teamId);
+    if (!existing) {
+      res.status(404).json({ message: "对接方不存在或无权访问" });
+      return;
+    }
+    const direction = input.direction ?? existing.direction;
+    const baseUrl = input.baseUrl ?? existing.baseUrl;
+    if (direction !== "inbound" && !baseUrl) {
+      res.status(400).json({ message: "请填写「基础 URL（回调地址）」：出站/双向对接方必填；纯入站可不填，请把方向改成入站。", field: "baseUrl" });
+      return;
+    }
     // P0-3 FIX (2026-12-06): Validate baseUrl at update time to prevent SSRF.
-    // Blocks private IPs, localhost, and cloud metadata endpoints.
-    if (input.baseUrl) {
+    if (baseUrl) {
       try {
-        await assertPublicHttpUrl(input.baseUrl);
+        await assertPublicHttpUrl(baseUrl);
       } catch (error) {
-        res.status(400).json({ message: error instanceof Error ? error.message : "URL 不允许访问内网地址" });
+        res.status(400).json({ message: `请检查「基础 URL（回调地址）」：${error instanceof Error ? error.message : "URL 不允许访问内网地址"}`, field: "baseUrl" });
         return;
       }
     }
@@ -223,12 +256,13 @@ export function registerExchangeRoutes(app: Express) {
       ...input,
       authSecret: input.clearAuthSecret ? "" : input.authSecret || undefined,
       // 同理：不传/传空 extraHeaders = 保留原附加头（React 编辑表单不带这个字段），清空需显式标记。
-      extraHeadersJson: input.clearExtraHeaders ? "{}" : Object.keys(input.extraHeaders).length ? input.extraHeadersJson : undefined
+      extraHeadersJson: input.clearExtraHeaders ? "{}" : input.extraHeaders && Object.keys(input.extraHeaders).length ? input.extraHeadersJson : undefined
     });
     if (!endpoint) {
       res.status(404).json({ message: "对接方不存在或无权访问" });
       return;
     }
+    auditOp(getStore(), req.user!, "更新对接方", `更新对接方「${endpoint.name}」（${endpoint.direction}，${endpoint.enabled ? "启用" : "停用"}）`);
     res.json({ endpoint: publicExchangeEndpoint(endpoint) });
   }));
 
@@ -236,11 +270,13 @@ export function registerExchangeRoutes(app: Express) {
     if (!canManageExchange(req)) { denyExchange(res); return; }
     const repository = exchangeRepositoryOr500(res);
     if (!repository) return;
+    const existing = await repository.getEndpoint(req.params.id, req.user!.teamId);
     const deleted = await repository.deleteEndpoint(req.params.id, req.user!.teamId);
     if (!deleted) {
       res.status(404).json({ message: "对接方不存在或无权访问" });
       return;
     }
+    auditOp(getStore(), req.user!, "删除对接方", `删除对接方「${existing?.name || req.params.id}」`);
     res.json({ deleted: req.params.id });
   }));
 

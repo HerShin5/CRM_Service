@@ -172,6 +172,19 @@ export interface CrmMe {
   role: string;
 }
 
+/** 英文报错统一中文：后端 error 原文不直接上屏。 */
+export function humanizeWaError(message: string, status?: number): string {
+  const m = String(message || "");
+  if (/[\u4e00-\u9fff]/.test(m)) return m;
+  if (/not connected|disconnected|connection closed|socket/i.test(m)) return "WhatsApp 账号未连接或已断开，请重新扫码连接后再试。";
+  if (/not found/i.test(m)) return "没找到对应的会话或联系人，请刷新后重试。";
+  if (/unauthorized|forbidden|permission/i.test(m)) return "当前账号没有这个操作权限。";
+  if (/timeout|timed out/i.test(m)) return "请求超时，请检查网络后重试。";
+  if (/rate|too many/i.test(m)) return "操作太频繁，请稍后再试。";
+  if (/invalid|required/i.test(m)) return "填写内容不正确，请检查后重试。";
+  return status ? `操作失败（${status}），请稍后重试。` : "操作失败，请稍后重试。";
+}
+
 const pluginBasePath = import.meta.env.BASE_URL.replace(/\/$/u, "");
 
 class ApiClient {
@@ -192,7 +205,7 @@ class ApiClient {
     }
     if (!response.ok) {
       const payload = (await response.json().catch(() => ({}))) as { error?: string };
-      throw new Error(payload.error ?? `Request failed (${response.status})`);
+      throw new Error(humanizeWaError(payload.error ?? "", response.status));
     }
     if (response.status === 204) return undefined as T;
     return response.json() as Promise<T>;
@@ -285,7 +298,7 @@ class ApiClient {
     });
     if (!response.ok) {
       const payload = (await response.json().catch(() => ({}))) as { error?: string };
-      throw new Error(payload.error ?? `Request failed (${response.status})`);
+      throw new Error(humanizeWaError(payload.error ?? "", response.status));
     }
     return response.json() as Promise<ChatMessage>;
   };

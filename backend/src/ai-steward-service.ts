@@ -211,7 +211,7 @@ export async function parseStewardIntent(
 ): Promise<StewardParsedIntent> {
   const config = getAiConfig(user);
   if (!config?.enabled || !config.apiKey) {
-    throw new Error("AI 未配置，无法解析指令");
+    throw new Error("AI 管家未开通：还没配置 AI 模型，配好后才能用一句话操作 CRM；其他功能不受影响。");
   }
 
   const escaped = escapeForPrompt(instruction);
@@ -590,9 +590,12 @@ export function addStewardMessage(
 // ============================================================
 
 export const stewardChatSchema = z.object({
-  message: z.string().trim().min(1).max(2000),
+  // 前端曾传 text、后端只认 message，导致永远「指令无效」；两边都认。
+  message: z.string().trim().min(1).max(2000).optional(),
+  text: z.string().trim().min(1).max(2000).optional(),
   conversationId: z.string().uuid().optional(),
-});
+}).transform((v) => ({ message: v.message || v.text || "", conversationId: v.conversationId }))
+  .refine((v) => v.message.length > 0, { message: "请先输入指令内容" });
 
 export const stewardConfirmSchema = z.object({
   confirmToken: z.string().uuid(),

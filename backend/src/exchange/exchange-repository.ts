@@ -74,6 +74,14 @@ function iso(value: Date | string | null): string {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
 }
 
+function jsonText(value: unknown): string {
+  // extra_headers_json 是 JSON 列，mysql2 返回对象而非字符串；
+  // 不转回字符串的话，编辑保存时对象被当 SQL 参数展开，直接 500。
+  if (typeof value === "string") return value || "{}";
+  if (value && typeof value === "object") return JSON.stringify(value);
+  return "{}";
+}
+
 function mapEndpoint(row: EndpointRow): ExchangeEndpoint {
   return {
     id: row.id,
@@ -86,7 +94,7 @@ function mapEndpoint(row: EndpointRow): ExchangeEndpoint {
     authName: row.auth_name || "",
     authSecret: row.auth_secret || "",
     inboundKey: row.inbound_key || "",
-    extraHeadersJson: row.extra_headers_json || "{}",
+    extraHeadersJson: jsonText(row.extra_headers_json),
     description: row.description || "",
     onReceive: row.on_receive === "create_lead" ? "create_lead" : "log",
     enabled: row.enabled === 1,
@@ -105,11 +113,11 @@ function mapMessage(row: MessageRow): ExchangeMessage {
     topic: row.topic || "",
     method: row.method || "",
     url: row.url || "",
-    requestHeadersJson: row.request_headers_json || "{}",
+    requestHeadersJson: jsonText(row.request_headers_json),
     requestBody: row.request_body || "",
     status: (row.status || "ok") as ExchangeMessage["status"],
     httpStatus: row.http_status ?? null,
-    responseHeadersJson: row.response_headers_json || "{}",
+    responseHeadersJson: jsonText(row.response_headers_json),
     responseBody: row.response_body || "",
     durationMs: row.duration_ms ?? null,
     errorMessage: row.error_message || "",

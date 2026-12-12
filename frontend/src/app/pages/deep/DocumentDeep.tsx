@@ -15,7 +15,8 @@ import {
   DeepTabs, Field, JsonView, Kv, Notice, RowActions, SmallButton, StatusBadge, Unavailable,
   asArr, asObj, downloadViaApi, errMsg, fileToDataUrl, fmtTime, s, splitList, uploadRaw, useLoader, type AnyObj,
 } from "./DeepShared";
-import { useAuth } from "../../store";
+import { invalidateQueries, useAuth } from "../../store";
+import { statusLabel } from "../../labels";
 import { canCastTripleVote, tripleRoleLabel, TripleApprovalProgress, type TripleApprovalVote } from "../../components/TripleApproval";
 
 type Tab = "ops" | "import" | "assets" | "history";
@@ -82,7 +83,7 @@ function OpsTab() {
 
   async function act(key: string, fn: () => Promise<string>) {
     setBusy(key); setError(""); setNotice("");
-    try { setNotice(await fn()); await docsQ.reload(); }
+    try { setNotice(await fn()); await docsQ.reload(); invalidateQueries("trade-documents"); invalidateQueries("approvals"); }
     catch (e) { setError(errMsg(e)); }
     finally { setBusy(""); }
   }
@@ -104,7 +105,7 @@ function OpsTab() {
             <Select value={s(doc?.id)} onChange={(e) => setDocId(e.target.value)}>
               {docs.map((d) => (
                 <option key={s(d.id)} value={s(d.id)}>
-                  {s(d.number)} · {s(d.type)} · {s(d.title)} · {s(d.status)}
+                  {s(d.number)} · {s(d.type)} · {s(d.title)} · {statusLabel(s(d.status))}
                 </option>
               ))}
             </Select>
@@ -179,8 +180,11 @@ function OpsTab() {
               <Field label="发送对象 *"><Input value={recipient} onChange={(e) => setRecipient(e.target.value)} placeholder="客户邮箱 / 号码 / 姓名" /></Field>
               <Field label="留言"><Input value={message} onChange={(e) => setMessage(e.target.value)} /></Field>
             </div>
+            {doc && !["approved", "exported"].includes(s(doc.status)) && (
+              <p className="deep-notice">当前状态「{statusLabel(s(doc.status))}」还不能登记发送：须先提交审批并集齐财务、销售主管、老板三票通过后才能发送。</p>
+            )}
             <RowActions>
-              <SmallButton disabled={!!busy} onClick={() => void act("send", async () => {
+              <SmallButton disabled={!!busy || !doc || !["approved", "exported"].includes(s(doc.status))} onClick={() => void act("send", async () => {
                 if (!recipient.trim()) throw new Error("请填写发送对象。");
                 await post("send", { channel, recipient: recipient.trim(), message });
                 return "发送记录已登记（审批通过的单据才能登记）。";

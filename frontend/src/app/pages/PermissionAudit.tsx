@@ -43,8 +43,16 @@ interface OverviewPermission {
 function fmt(iso?: string): string {
   if (!iso) return "—";
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString("zh-CN", { hour12: false });
+  // 统一上海时间、只换算一次（后端已给真实时刻，这里只做时区展示）。
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString("zh-CN", { hour12: false, timeZone: "Asia/Shanghai" });
 }
+const ACTION_LABEL: Record<string, string> = {
+  "member.create": "新建成员", "member.update": "修改成员", "member.delete": "删除成员",
+  "organization.create": "新建组织", "organization.update": "修改组织", "organization.assign": "调整组织归属",
+  "role.create": "新建角色", "role.clone": "复制角色", "role.update": "修改角色", "role.disable": "停用角色",
+  "role.permissions.replace": "变更角色权限", "member.roles.replace": "变更成员角色",
+  "member.grants.create": "新增成员授权", "member.grants.revoke": "撤销成员授权",
+};
 
 export function PermissionAudit() {
   const [keyword, setKeyword] = useState("");
@@ -142,11 +150,11 @@ export function PermissionAudit() {
           <Table<AuditEvent>
             columns={[
               { key: "actorName", label: "操作人", render: (e) => e.actorName || e.actorId || "—" },
-              { key: "action", label: "动作", render: (e) => statusLabel(e.action, "权限变更") },
+              { key: "action", label: "动作", render: (e) => ACTION_LABEL[e.action || ""] || statusLabel(e.action, "权限变更") },
               { key: "targetType", label: "对象类型", render: (e) => statusLabel(e.targetType, "其他对象") },
               { key: "targetName", label: "对象", render: (e) => e.targetName || e.targetId || "—" },
               { key: "reason", label: "原因", render: (e) => e.reason || "—" },
-              { key: "createdAt", label: "时间", render: (e) => fmt(e.createdAt) },
+              { key: "createdAt", label: "时间（上海）", render: (e) => fmt(e.createdAt) },
             ]}
             rows={events}
           />

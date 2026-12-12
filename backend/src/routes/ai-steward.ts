@@ -47,7 +47,7 @@ export function registerAiStewardRoutes(app: Express): void {
   app.post("/api/ai-steward/chat", requireAuth, asyncRoute(async (req, res) => {
     const parsed = stewardChatSchema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ ok: false, message: "指令无效", errors: parsed.error.issues });
+      res.status(400).json({ ok: false, message: "请检查「指令内容」：不能为空，最长 2000 字。", field: "message", errors: parsed.error.issues });
       return;
     }
 
@@ -64,8 +64,8 @@ export function registerAiStewardRoutes(app: Express): void {
       intent = await parseStewardIntent(message, user);
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : "AI 解析失败";
-      addStewardMessage(conv.id, "assistant", `抱歉，${errMsg}，请稍后再试`);
-      res.status(500).json({ ok: false, message: errMsg });
+      addStewardMessage(conv.id, "assistant", errMsg);
+      res.status(/未开通|未配置/.test(errMsg) ? 503 : 500).json({ ok: false, message: errMsg });
       return;
     }
 

@@ -172,7 +172,7 @@ function TenantsTab() {
           <Button className="deep-btn" disabled={!!busy} onClick={() => void act("create-tenant", async () => {
             if (!form.name?.trim() || !form.code?.trim()) throw new Error("公司名称和租户代码必填。");
             if (!await confirmDialog(`创建租户「${form.name.trim()}」（${form.code.trim()}）吗？`)) return "已取消。";
-            await apiClient("/api/platform/v1/tenants", {
+            const created = await apiClient<AnyObj>("/api/platform/v1/tenants", {
               method: "POST",
               body: JSON.stringify({
                 name: form.name.trim(), code: form.code.trim(),
@@ -181,6 +181,11 @@ function TenantsTab() {
                 ...(form.reason ? { reason: form.reason } : {}),
               }),
             });
+            // 创建后立刻把新租户并入列表（再由 act reload 对齐服务端），不靠手动刷新。
+            const tenant = asObj(created.tenant);
+            if (s(tenant.id)) {
+              q.setData({ ...(q.data || {}), tenants: [tenant, ...tenants.filter((t) => s(t.id) !== s(tenant.id))] });
+            }
             setForm({});
             return "租户已创建，再在下方给它初始化管理员。";
           })}>创建租户</Button>

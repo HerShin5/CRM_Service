@@ -25,6 +25,7 @@ import {
   shouldArchiveTodo,
   synchronizeWhatsAppFollowup
 } from "../server-core.js";
+import { auditOp } from "../audit-log.js";
 
 function collaborationUser(userId: string) {
   if (userId === "system") return { id: "system", name: "Service CRM", avatar: "GJ", role: "admin" as const, teamId: "" };
@@ -1290,7 +1291,48 @@ export function registerWorkspaceRoutes(app: Express) {
     };
     store.competitors.unshift(competitor);
     await store.persist();
+    auditOp(store, req.user!, "新建竞争公司", `新建竞争公司「${competitor.company}」`);
     res.json({ competitor });
+  }));
+
+  app.patch("/api/competitors/:id", requireAuth, asyncRoute(async (req, res) => {
+    // PATCH 允许只传改动字段；不能用带 default 的 schema，否则未传字段会被默认值冲掉。
+    const schema = z.object({
+      company: z.string().trim().min(1).max(200),
+      country: z.string().trim().max(120),
+      segment: z.string().trim().max(200),
+      threatLevel: z.enum(["high", "medium", "low"]),
+      website: z.string().trim().max(500),
+      strengths: z.string().max(2000),
+      weaknesses: z.string().max(2000),
+      competingProducts: z.string().max(2000),
+      ourStrategy: z.string().max(2000)
+    }).partial().refine((value) => Object.keys(value).length > 0, { message: "没有要修改的内容" });
+    const body = schema.parse(req.body);
+    const store = getStore();
+    const competitor = store.competitors.find((item) => item.id === req.params.id);
+    if (!competitor || !canSeeOwner(req.user!, competitor.ownerId, competitor.teamId)) {
+      res.status(404).json({ message: "竞争公司不存在" });
+      return;
+    }
+    Object.assign(competitor, body, { updatedAt: new Date().toISOString() });
+    await store.persist();
+    auditOp(store, req.user!, "编辑竞争公司", `编辑竞争公司「${competitor.company}」`);
+    res.json({ competitor });
+  }));
+
+  app.delete("/api/competitors/:id", requireAuth, asyncRoute(async (req, res) => {
+    const store = getStore();
+    const index = store.competitors.findIndex((item) => item.id === req.params.id);
+    const competitor = index >= 0 ? store.competitors[index] : undefined;
+    if (!competitor || !canSeeOwner(req.user!, competitor.ownerId, competitor.teamId)) {
+      res.status(404).json({ message: "竞争公司不存在" });
+      return;
+    }
+    store.competitors.splice(index, 1);
+    await store.persist();
+    auditOp(store, req.user!, "删除竞争公司", `删除竞争公司「${competitor.company}」`);
+    res.json({ deleted: competitor.id });
   }));
 
   app.patch("/api/competitors/:id/threat", requireAuth, asyncRoute(async (req, res) => {

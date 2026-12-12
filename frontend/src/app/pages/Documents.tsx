@@ -36,6 +36,7 @@ interface TradeDocument {
   type: DocumentType;
   title?: string;
   buyer: string;
+  seller?: string;
   currency: string;
   status: DocumentStatus;
   approvalVotes?: TripleApprovalVote[];
@@ -86,6 +87,7 @@ interface FormState {
   number: string;
   issueDate: string;
   buyer: string;
+  seller: string;
   currency: string;
   itemProduct: string;
   itemQty: string;
@@ -98,6 +100,7 @@ const EMPTY_FORM: FormState = {
   number: "",
   issueDate: shanghaiToday(),
   buyer: "",
+  seller: "",
   currency: "USD",
   itemProduct: "",
   itemQty: "1",
@@ -137,6 +140,7 @@ export function Documents() {
       number: d.number,
       issueDate: (d.issueDate || "").slice(0, 10) || shanghaiToday(),
       buyer: d.buyer || "",
+      seller: d.seller || "",
       currency: d.currency || "USD",
       itemProduct: firstItem?.product || "",
       itemQty: String(firstItem?.quantity ?? 1),
@@ -187,6 +191,7 @@ export function Documents() {
             number: form.number.trim(),
             issueDate: form.issueDate.trim(),
             buyer: form.buyer.trim(),
+            seller: form.seller.trim(),
             currency: form.currency,
             items,
           }),
@@ -201,6 +206,7 @@ export function Documents() {
             number: form.number.trim(),
             issueDate: form.issueDate.trim(),
             buyer: form.buyer.trim(),
+            seller: form.seller.trim(),
             currency: form.currency,
             items,
             status: editing.status,
@@ -262,7 +268,8 @@ export function Documents() {
             columns={[
               { key: "number", label: "单据号", render: (r) => <span className="cell-primary">{r.number}</span> },
               { key: "type", label: "类型", render: (r) => <Badge tone="muted">{TYPE_LABEL[r.type]}</Badge> },
-              { key: "buyer", label: "客户", render: (r) => <span>{r.buyer}<SampleBadge name={r.buyer} /></span> },
+              { key: "buyer", label: "客户", render: (r) => <span>{r.buyer || "—"}<SampleBadge name={r.buyer} /></span> },
+              { key: "seller", label: "卖方", render: (r) => r.seller || "未填（去默认配置维护）" },
               {
                 key: "amount",
                 label: "金额",
@@ -333,6 +340,10 @@ export function Documents() {
               <label style={{ display: "grid", gap: 4, fontSize: 13, flex: 1 }}>
                 买方（客户）
                 <Input value={form.buyer} onChange={(e) => setForm({ ...form, buyer: e.target.value })} placeholder="客户公司名" />
+              </label>
+              <label style={{ display: "grid", gap: 4, fontSize: 13, flex: 1 }}>
+                卖方（我方公司，留空用默认配置回填）
+                <Input value={form.seller} onChange={(e) => setForm({ ...form, seller: e.target.value })} placeholder="留空自动带默认卖方" />
               </label>
               <label style={{ display: "grid", gap: 4, fontSize: 13, width: 110 }}>
                 币种

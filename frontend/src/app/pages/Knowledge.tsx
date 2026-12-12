@@ -33,13 +33,15 @@ const FILE_TYPES = ["pdf", "word", "excel", "image", "video", "archive", "link",
 function statusBadge(status: string) {
   if (status === "published") return <Badge tone="green" dot>已发布</Badge>;
   if (status === "review") return <Badge tone="amber" dot>待审核</Badge>;
+  if (status === "archived") return <Badge tone="muted" dot>已归档</Badge>;
   return <Badge tone="muted" dot>草稿</Badge>;
 }
+const FILE_TYPE_LABEL: Record<string, string> = { pdf: "PDF", word: "Word 文档", excel: "Excel 表格", image: "图片", video: "视频", archive: "压缩包", link: "链接", other: "其他" };
 
 function fmt(iso?: string): string {
   if (!iso) return "—";
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("zh-CN");
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Asia/Shanghai" });
 }
 
 const emptyForm = { title: "", category: "产品知识", sourceUrl: "", shareCode: "", fileType: "link", description: "", tags: "" };
@@ -98,10 +100,9 @@ export function Knowledge() {
   async function save() {
     const title = form.title.trim();
     const sourceUrl = form.sourceUrl.trim();
-    if (!title || !sourceUrl) {
-      setFormError("请填写标题和资料链接");
-      return;
-    }
+    if (!title) { setFormError("请填写「标题」。"); return; }
+    if (!sourceUrl) { setFormError("请填写「资料链接（HTTPS）」：保存需要链接，没有链接的资料先存到网盘再贴链接。"); return; }
+    if (!/^https:\/\//i.test(sourceUrl)) { setFormError("「资料链接」须以 https:// 开头。"); return; }
     setFormError("");
     setSaving(true);
     const payload = {
@@ -139,6 +140,17 @@ export function Knowledge() {
     } finally {
       setBusyId("");
     }
+  }
+
+  async function archive(a: KnowledgeAsset) {
+    if (!await confirmDialog(`归档资料「${a.title}」吗？归档后不再对外展示，可在列表里看到已归档状态。`)) return;
+    setBusyId(a.id);
+    try {
+      await apiClient(`/api/knowledge/assets/${encodeURIComponent(a.id)}/archive`, { method: "PATCH", body: "{}" });
+      await refresh();
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "归档失败");
+    } finally { setBusyId(""); }
   }
 
   async function remove(a: KnowledgeAsset) {
@@ -187,7 +199,7 @@ export function Knowledge() {
             columns={[
               { key: "title", label: "标题", render: (a) => <span className="cell-primary">{a.title}</span> },
               { key: "category", label: "类目", render: (a) => <Badge tone="muted">{a.category || "未分类"}</Badge> },
-              { key: "fileType", label: "类型", render: (a) => a.fileType || "—" },
+              { key: "fileType", label: "类型", render: (a) => FILE_TYPE_LABEL[a.fileType || ""] || a.fileType || "—" },
               { key: "status", label: "状态", render: (a) => statusBadge(a.status) },
               { key: "accessCount", label: "访问", render: (a) => `${a.accessCount || 0} 次` },
               { key: "updatedAt", label: "更新时间", render: (a) => fmt(a.updatedAt || a.createdAt) },
@@ -197,8 +209,13 @@ export function Knowledge() {
                 render: (a) => (
                   <span style={{ display: "flex", gap: 6 }}>
                     <Button variant="subtle" onClick={() => openEdit(a)}>编辑</Button>
-                    {a.status !== "published" && (
+                    {a.status !== "published" && a.status !== "archived" && (
                       <Button variant="subtle" disabled={busyId === a.id} onClick={() => publish(a.id)}>发布</Button>
+                    )}
+                    {a.status === "archived" ? (
+                      <span style={{ color: "var(--muted)", fontSize: 12 }}>已归档，不能再发布/归档</span>
+                    ) : (
+                      <Button variant="subtle" disabled={busyId === a.id} onClick={() => archive(a)}>归档</Button>
                     )}
                     <Button variant="danger" disabled={busyId === a.id} onClick={() => remove(a)}>删除</Button>
                   </span>
@@ -227,7 +244,7 @@ export function Knowledge() {
                 文件类型
                 <Select value={form.fileType} onChange={(e) => setForm({ ...form, fileType: e.target.value })} style={{ width: 140 }}>
                   {FILE_TYPES.map((t) => (
-                    <option key={t} value={t}>{t}</option>
+                    <option key={t} value={t}>{FILE_TYPE_LABEL[t]}</option>
                   ))}
                 </Select>
               </label>
@@ -255,7 +272,7 @@ export function Knowledge() {
             {formError && <p style={{ margin: 0, color: "var(--rose)", fontSize: 13 }}>{formError}</p>}
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
               <Button variant="subtle" onClick={closeModal}>取消</Button>
-              <Button onClick={save} disabled={saving || !form.title.trim() || !form.sourceUrl.trim()}>
+              <Button onClick={save} disabled={saving}>
                 {saving ? "保存中…" : "保存"}
               </Button>
             </div>

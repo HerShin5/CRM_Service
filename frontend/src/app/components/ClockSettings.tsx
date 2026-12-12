@@ -229,7 +229,7 @@ export function ClockSettings({ rect, innerWidthPx }: ClockSettingsProps) {
           )}
 
           <p className={`clock-panel-status${overCount > 0 ? " is-warn" : ""}`}>
-            已选 {effectiveZones.length} 个地区，全部显示（卡片内可滚动）
+            共 {clock.zones.length} 个地区，已选显示 {effectiveZones.length} 个（卡片内可滚动）
           </p>
         </div>
       )}

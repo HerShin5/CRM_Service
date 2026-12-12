@@ -20,6 +20,7 @@ import { canSeeOwner, hasIamPermission, requireAuth } from "../auth.js";
 import { isTradeDocumentOcrMime, recognizeConfiguredTradeDocument, recognizeTradeDocument } from "../trade-document-ocr.js";
 import { type Customer, type Deal, type DocumentDefaultProfile, type DocumentLetterhead, type DocumentSignature, type DocumentStamp, normalizeDocumentAssetPlacement, normalizeDocumentLogoPlacements, type QuoteHistoryItem, type QuoteHistoryRecord, type SessionUser, type TradeDocument, type TradeDocumentImportAnalysis, type TradeDocumentSendRecord } from "../types.js";
 import { getStore } from "../store.js";
+import { auditOp } from "../audit-log.js";
 import { customsDocumentExportIssues, exportCustomsDocumentToExcel } from "../customs-export.js";
 import {
   asyncRoute,
@@ -454,26 +455,27 @@ function defaultDocumentProfile(teamId: string): DocumentDefaultProfile {
 function documentDefaultProfileForTeam(teamId: string) {
   const store = getStore();
   const saved = store.documentDefaultProfiles.find((item) => item.teamId === teamId);
-  if (saved) return { ...saved, brandMarkText: saved.brandMarkText || "" };
   const company = store.companyProfiles.find((item) => item.teamId === teamId);
   const letterhead = store.documentLetterheads.find((item) => item.teamId === teamId && item.enabled && item.isDefault)
     || store.documentLetterheads.find((item) => item.teamId === teamId && item.enabled);
   const stamp = store.documentStamps.find((item) => item.teamId === teamId && item.enabled && item.isDefault);
   const signature = store.documentSignatures.find((item) => item.teamId === teamId && item.enabled && item.isDefault);
-  const profile = defaultDocumentProfile(teamId);
+  const profile = saved ? { ...defaultDocumentProfile(teamId), ...saved } : defaultDocumentProfile(teamId);
+  // 已保存的默认配置若卖方为空，仍从抬头/公司资料回填，不让卖方空着。
   return {
     ...profile,
-    seller: letterhead?.companyName || company?.companyName || "",
-    sellerAddress: letterhead?.address || company?.address || "",
-    sellerContact: letterhead?.contact || "",
-    sellerPhone: letterhead?.phone || company?.phone || "",
-    sellerEmail: letterhead?.email || company?.email || "",
-    sellerWebsite: letterhead?.website || company?.website || "",
-    sellerTaxNo: letterhead?.taxNo || "",
-    bankInfo: letterhead?.bankInfo || "",
-    letterheadId: letterhead?.id || "",
-    stampId: letterhead?.stampId || stamp?.id || "",
-    signatureId: letterhead?.signatureId || signature?.id || ""
+    brandMarkText: profile.brandMarkText || "",
+    seller: profile.seller || letterhead?.companyName || company?.companyName || "",
+    sellerAddress: profile.sellerAddress || letterhead?.address || company?.address || "",
+    sellerContact: profile.sellerContact || letterhead?.contact || "",
+    sellerPhone: profile.sellerPhone || letterhead?.phone || company?.phone || "",
+    sellerEmail: profile.sellerEmail || letterhead?.email || company?.email || "",
+    sellerWebsite: profile.sellerWebsite || letterhead?.website || company?.website || "",
+    sellerTaxNo: profile.sellerTaxNo || letterhead?.taxNo || "",
+    bankInfo: profile.bankInfo || letterhead?.bankInfo || "",
+    letterheadId: profile.letterheadId || letterhead?.id || "",
+    stampId: profile.stampId || letterhead?.stampId || stamp?.id || "",
+    signatureId: profile.signatureId || letterhead?.signatureId || signature?.id || ""
   };
 }
 
@@ -1288,7 +1290,7 @@ export function registerTradeDocumentsRoutes(app: Express) {
       .filter((document) => canSeeOwner(req.user!, document.ownerId, document.teamId))
       .filter((document) => !orderId || document.orderId === orderId)
       .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
-      .slice(0, orderId ? 100 : 9);
+      .slice(0, 100);
     res.json({ documents });
   }));
 
@@ -1873,8 +1875,19 @@ export function registerTradeDocumentsRoutes(app: Express) {
       res.status(400).json({ message: "单据创建后不能更换关联商机" });
       return;
     }
+    // 编辑表单没带的卖方字段不能把原卖方冲成空：空值继承原单据，再不行走默认配置回填。
+    const profile = documentDefaultProfileForTeam(req.user!.teamId);
+    const inherit = (value: string, old: string | undefined, fallback: string) => value.trim() || old || fallback;
     const document = normalizeDocument({
       ...body,
+      seller: inherit(body.seller, existing.seller, profile.seller),
+      sellerAddress: inherit(body.sellerAddress, existing.sellerAddress, profile.sellerAddress),
+      sellerContact: inherit(body.sellerContact, existing.sellerContact, profile.sellerContact),
+      sellerPhone: inherit(body.sellerPhone, existing.sellerPhone, profile.sellerPhone),
+      sellerEmail: inherit(body.sellerEmail, existing.sellerEmail, profile.sellerEmail),
+      sellerWebsite: inherit(body.sellerWebsite, existing.sellerWebsite, profile.sellerWebsite),
+      sellerTaxNo: inherit(body.sellerTaxNo, existing.sellerTaxNo, profile.sellerTaxNo),
+      bankInfo: inherit(body.bankInfo, existing.bankInfo, profile.bankInfo),
       customerId: existing.customerId,
       dealId: existing.dealId,
       revision: existing.revision
@@ -2049,6 +2062,7 @@ export function registerTradeDocumentsRoutes(app: Express) {
     document.updatedAt = new Date().toISOString();
     appendDocumentAudit(document, "status", oldStatus, document.status, req.user!);
     await store.persist();
+    auditOp(store, req.user!, "单据提交审批", `单据 ${document.number} 提交三方审批`);
     res.json({ document, approval: { progress: tripleApprovalProgress([]), complete: false } });
   }));
 
@@ -2095,6 +2109,7 @@ export function registerTradeDocumentsRoutes(app: Express) {
     }
     document.updatedAt = new Date().toISOString();
     await getStore().persist();
+    auditOp(getStore(), req.user!, "单据审批投票", `单据 ${document.number} ${TRIPLE_APPROVAL_ROLE_LABELS[result.vote.role]}票批准${result.complete ? "，三票集齐已通过" : ""}`);
     res.json({ document, approval: { progress: tripleApprovalProgress(result.votes), complete: result.complete } });
   }));
 
@@ -2130,6 +2145,7 @@ export function registerTradeDocumentsRoutes(app: Express) {
     appendDocumentAudit(document, "status", oldStatus, document.status, req.user!);
     appendDocumentAudit(document, "approvalNote", "", note, req.user!);
     await getStore().persist();
+    auditOp(getStore(), req.user!, "单据审批驳回", `单据 ${document.number} 被驳回：${note}`);
     res.json({ document, approval: { progress: tripleApprovalProgress(result.votes), complete: false } });
   }));
 
@@ -2163,6 +2179,7 @@ export function registerTradeDocumentsRoutes(app: Express) {
     document.updatedAt = new Date().toISOString();
     appendDocumentAudit(document, "send", "", `${channel}:${recipient}`, req.user!);
     await store.persist();
+    auditOp(store, req.user!, "单据发送登记", `单据 ${document.number} 登记发送（${channel}）`);
     res.json({ document, record });
   }));
 

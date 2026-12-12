@@ -770,7 +770,7 @@ export function ModuleConfig() {
             color: "var(--muted)",
           }}
         >
-          已选 {effectiveDraftCount} 个地区，全部显示（卡片内可滚动）
+          已选显示 {effectiveDraftCount} 个地区（卡片内可滚动）
         </p>
 
         {/* 已选地区列表：名字 + 时区 + 上移 / 下移 / 删除 */}

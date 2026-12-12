@@ -84,6 +84,7 @@ export function Exchange() {
   const [onlyFailed, setOnlyFailed] = useState(false);
   const [busyId, setBusyId] = useState("");
   const [formError, setFormError] = useState("");
+  const [fieldError, setFieldError] = useState<{ field: string; message: string } | null>(null);
   const [notice, setNotice] = useState("");
 
   const endpointsQ = useQuery("exchange-endpoints", () =>
@@ -152,13 +153,17 @@ export function Exchange() {
 
   async function save() {
     if (!form.name.trim()) {
-      setFormError("请填写对接方名称");
+      setFieldError({ field: "name", message: "请填写「名称」。" });
+      setFormError("请填写「名称」。");
       return;
     }
     if (form.direction !== "inbound" && !form.baseUrl.trim()) {
-      setFormError("出站 / 双向对接方需要填写基础 URL");
+      const msg = "请填写「基础 URL（回调地址）」：出站/双向必填；纯入站可不填，请把方向改成入站。";
+      setFieldError({ field: "baseUrl", message: msg });
+      setFormError(msg);
       return;
     }
+    setFieldError(null);
     setFormError("");
     try {
       const body = {
@@ -402,13 +407,16 @@ export function Exchange() {
               </label>
             </div>
             <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
-              基础 URL
+              基础 URL（回调地址）{form.direction === "inbound" ? "（入站可不填，对方推到本站接收地址）" : " *"}
               <Input
                 placeholder="https://对方系统地址/回调路径"
                 value={form.baseUrl}
-                onChange={(e) => setForm({ ...form, baseUrl: e.target.value })}
-                style={{ width: "100%" }}
+                onChange={(e) => { setForm({ ...form, baseUrl: e.target.value }); if (fieldError?.field === "baseUrl") setFieldError(null); }}
+                style={{ width: "100%", ...(fieldError?.field === "baseUrl" ? { borderColor: "var(--rose)", outline: "1px solid var(--rose)" } : {}) }}
+                aria-invalid={fieldError?.field === "baseUrl"}
               />
+              {fieldError?.field === "baseUrl" && <span style={{ color: "var(--rose)", fontSize: 12 }}>{fieldError.message}</span>}
+              {form.direction === "inbound" && <span style={{ color: "var(--muted)", fontSize: 12 }}>入站不用填回调 URL：保存后用列表里的接收地址让对方推送即可。</span>}
             </label>
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
               <label style={{ width: 180, display: "grid", gap: 4, fontSize: 13 }}>
@@ -432,11 +440,11 @@ export function Exchange() {
               )}
               {form.authType !== "none" && (
                 <label style={{ flex: 1, minWidth: 200, display: "grid", gap: 4, fontSize: 13 }}>
-                  密钥 {editing ? "（留空将清空原密钥）" : "（只保存在服务端，不回显）"}
+                  密钥 {editing ? "（留空保留原密钥）" : "（只保存在服务端，不回显）"}
                   <Input
                     type="password"
                     autoComplete="new-password"
-                    placeholder={editing ? "留空则清空原密钥，重新输入可保留鉴权" : "输入密钥"}
+                    placeholder={editing ? "留空保留原密钥，输入则更换" : "输入密钥"}
                     value={form.authSecret}
                     onChange={(e) => setForm({ ...form, authSecret: e.target.value })}
                     style={{ width: "100%" }}

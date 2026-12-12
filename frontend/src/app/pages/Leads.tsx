@@ -88,7 +88,7 @@ export function Leads() {
       email: l.email || "",
       phone: l.phone || "",
       source: l.source || "手动录入",
-      intent: "中",
+      intent: (["高", "中", "低"].includes((l.intent || "").replace(/意向$/, "")) ? (l.intent || "").replace(/意向$/, "") : "中") as FormState["intent"],
       status: l.status || "new",
     });
     setSaveError(null);

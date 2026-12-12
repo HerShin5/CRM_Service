@@ -335,7 +335,7 @@ async function runCodexSummary(
   if (timedOut) throw new Error(`本机 Codex CLI 执行超过 ${Math.round(options.timeoutMs / 1_000)} 秒，已停止`);
   if (exit.error) {
     if ((exit.error as NodeJS.ErrnoException).code === "ENOENT") {
-      throw new Error(`本机 Codex CLI 不存在（未找到可执行文件 ${binary}；请安装 Codex CLI，或用 SERVICE_CRM_CODEX_BIN 指定路径）`);
+      throw new Error("AI 功能未开通：服务器上还没装好本地 AI 工具，装好并登录后才能用；其他功能不受影响。");
     }
     throw new Error(`本机 Codex CLI 无法启动（${binary}）：${exit.error.message}`);
   }
