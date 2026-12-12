@@ -269,7 +269,7 @@ export function Documents() {
               { key: "number", label: "单据号", render: (r) => <span className="cell-primary">{r.number}</span> },
               { key: "type", label: "类型", render: (r) => <Badge tone="muted">{TYPE_LABEL[r.type]}</Badge> },
               { key: "buyer", label: "客户", render: (r) => <span>{r.buyer || "—"}<SampleBadge name={r.buyer} /></span> },
-              { key: "seller", label: "卖方", render: (r) => r.seller || "未填（去默认配置维护）" },
+              { key: "seller", label: "卖方", render: (r) => r.seller || "未填（去设置填公司资料）" },
               {
                 key: "amount",
                 label: "金额",
