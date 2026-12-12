@@ -113,7 +113,7 @@ function OpsTab() {
           {doc && (
             <Kv rows={[
               ["状态", <StatusBadge key="st" value={s(doc.status)} />],
-              ["买方 / 卖方", `${s(doc.buyer) || "—"} / ${s(doc.seller) || "—"}`],
+              ["买方 / 卖方", `${s(doc.buyer) || "—"} / ${s(doc.seller) || "未填（去设置填公司资料，或在单据默认配置维护卖方）"}`],
               ["币种 / 条款", `${s(doc.currency)} · ${s(doc.incoterm)} · ${s(doc.paymentTerm)}`],
               ["审批备注", s(doc.approvalNote)],
               ["三方审批", <TripleApprovalProgress key="triple" votes={(doc.approvalVotes as TripleApprovalVote[] | undefined) || []} />],

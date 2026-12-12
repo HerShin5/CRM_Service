@@ -1290,7 +1290,14 @@ export function registerTradeDocumentsRoutes(app: Express) {
       .filter((document) => canSeeOwner(req.user!, document.ownerId, document.teamId))
       .filter((document) => !orderId || document.orderId === orderId)
       .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
-      .slice(0, 100);
+      .slice(0, 100)
+      // 存量单据卖方为空时，读取时用默认抬头/公司资料回填显示（不改库）。
+      .map((document) => {
+        if (document.seller?.trim()) return document;
+        const profile = documentDefaultProfileForTeam(document.teamId);
+        if (!profile.seller) return document;
+        return { ...document, seller: profile.seller, sellerAddress: document.sellerAddress || profile.sellerAddress, sellerContact: document.sellerContact || profile.sellerContact, sellerPhone: document.sellerPhone || profile.sellerPhone, sellerEmail: document.sellerEmail || profile.sellerEmail, sellerWebsite: document.sellerWebsite || profile.sellerWebsite, sellerTaxNo: document.sellerTaxNo || profile.sellerTaxNo };
+      });
     res.json({ documents });
   }));
 

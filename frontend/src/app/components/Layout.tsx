@@ -287,7 +287,7 @@ export function Layout({ children }: { children: ReactNode }) {
                   <span className="nav-group-label">{g.label}</span>
                   <span className={`nav-chevron ${open ? "open" : ""}`} aria-hidden="true" />
                 </button>
-                {open && (
+                <div className={`nav-sub-wrap${open ? " is-open" : ""}`} aria-hidden={!open}>
                   <div className="nav-sub">
                     {g.routes.map((r) => {
                       const SubIcon = ICONS[r.icon];
@@ -301,14 +301,15 @@ export function Layout({ children }: { children: ReactNode }) {
                           onMouseEnter={() => prefetchRoute(r.name)}
                           onFocus={() => prefetchRoute(r.name)}
                           onClick={() => navigate(r.path)}
+                          tabIndex={open ? undefined : -1}
                         >
                           <span className="nav-icon">{SubIcon ? <SubIcon /> : null}</span>
-                          {r.label}
+                          <span className="nav-item-label">{r.label}</span>
                         </button>
                       );
                     })}
                   </div>
-                )}
+                </div>
               </div>
             );
           })}
@@ -331,7 +332,7 @@ export function Layout({ children }: { children: ReactNode }) {
                       onClick={() => navigate(r.path)}
                     >
                       <span className="nav-icon">{SubIcon ? <SubIcon /> : null}</span>
-                      {r.label}
+                      <span className="nav-item-label">{r.label}</span>
                     </button>
                   );
                 })}
