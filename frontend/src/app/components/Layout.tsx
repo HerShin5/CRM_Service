@@ -8,7 +8,7 @@
  * 得手动滑上去，就是内容区 scrollTop 没复位）。
  */
 import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { ROUTES, navigate, useRoute } from "../router";
 import type { RouteName } from "../router";
 import { useAuth } from "../store";
@@ -289,7 +289,7 @@ export function Layout({ children }: { children: ReactNode }) {
                 </button>
                 <div className={`nav-sub-wrap${open ? " is-open" : ""}`} aria-hidden={!open}>
                   <div className="nav-sub">
-                    {g.routes.map((r) => {
+                    {g.routes.map((r, i) => {
                       const SubIcon = ICONS[r.icon];
                       return (
                         <button
@@ -297,7 +297,7 @@ export function Layout({ children }: { children: ReactNode }) {
                           className={`nav-item ${route.name === r.name ? "active" : ""}`}
                           /* 费纸张第 7 集：选中高亮的 view-transition-name 按分组取，
                              同组同名＝滑动，跨组不同名＝淡入淡出 */
-                          style={route.name === r.name ? { viewTransitionName: `pill-crm-${g.key}` } : undefined}
+                          style={{ ...(route.name === r.name ? { viewTransitionName: `pill-crm-${g.key}` } : null), "--i": i } as CSSProperties}
                           onMouseEnter={() => prefetchRoute(r.name)}
                           onFocus={() => prefetchRoute(r.name)}
                           onClick={() => navigate(r.path)}
